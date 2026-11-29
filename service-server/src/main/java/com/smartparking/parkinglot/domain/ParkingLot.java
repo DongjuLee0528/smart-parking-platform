@@ -55,6 +55,12 @@ public class ParkingLot {
             request.operatingHours(), request.feeInformation());
     }
 
+    public void activate() {
+        operationStatus = OperationStatus.ACTIVE;
+        setupStatus = SetupStatus.ACTIVE;
+        updatedAt = Instant.now();
+    }
+
     private void setDetails(String name, String address, double latitude, double longitude,
                             String operatingHours, String feeInformation) {
         this.name = name.strip();
