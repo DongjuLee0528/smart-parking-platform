@@ -14,6 +14,7 @@ import com.smartparking.global.security.*;
 import com.smartparking.global.security.Role;
 import com.smartparking.parkinglot.application.*;
 import com.smartparking.parkinglot.domain.*;
+import com.smartparking.parkinglot.dto.request.ActivateParkingLotRequest;
 import com.smartparking.parkinglot.dto.response.*;
 import com.smartparking.installation.application.InstallationReadinessService;
 import com.smartparking.service.config.SecurityConfig;
@@ -50,6 +51,7 @@ class ParkingLotControllerTest {
             "Always", "Free", OperationStatus.INACTIVE, SetupStatus.DRAFT, 0L, List.of());
         when(service.create(eq(ACTOR), any())).thenReturn(response);
         when(service.update(eq(ACTOR), eq(LOT), any())).thenReturn(response);
+        when(service.activate(eq(ACTOR), eq(LOT), any())).thenReturn(response);
         when(service.adminDetail(LOT)).thenReturn(response);
         when(service.list(anyInt(), anyInt(), anyString(), anyBoolean()))
             .thenReturn(new ParkingLotPage(List.of(), 0, 20, 0));
@@ -67,6 +69,24 @@ class ParkingLotControllerTest {
             .andExpect(status().isOk());
         verify(service).create(eq(ACTOR), any());
         verify(service).update(eq(ACTOR), eq(LOT), any());
+    }
+
+    @Test
+    void onlyAdminCanActivateWithVersion() throws Exception {
+        var path = "/api/v1/admin/parking-lots/" + LOT + "/activate";
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header("Authorization", "Bearer user")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+            .andExpect(status().isForbidden());
+        mvc.perform(post(path).header("Authorization", "Bearer admin")
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isUnprocessableEntity());
+        verify(service, never()).activate(any(), any(), any());
+        mvc.perform(post(path).header("Authorization", "Bearer admin")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+            .andExpect(status().isOk());
+        verify(service).activate(eq(ACTOR), eq(LOT), eq(new ActivateParkingLotRequest(0L)));
     }
 
     @Test
