@@ -7,6 +7,7 @@ import com.smartparking.floormap.infrastructure.MapVersionRepository;
 import com.smartparking.global.error.ErrorCode;
 import com.smartparking.installation.dto.response.InstallationReadinessResponse;
 import com.smartparking.parkinglot.application.ParkingLotException;
+import com.smartparking.parkinglot.domain.OperationStatus;
 import com.smartparking.parkinglot.infrastructure.ParkingLotRepository;
 import com.smartparking.parkingspace.infrastructure.ParkingSpaceRepository;
 import java.util.ArrayList;
@@ -86,7 +87,8 @@ public class InstallationReadinessService {
                 }
             }
         }
-        return new InstallationReadinessResponse(lotId, issues.isEmpty(), issues);
+        return new InstallationReadinessResponse(lotId, lot.getVersion(),
+            lot.getOperationStatus() == OperationStatus.ACTIVE, issues.isEmpty(), issues);
     }
 
     private void issue(ArrayList<InstallationReadinessResponse.Issue> issues,
