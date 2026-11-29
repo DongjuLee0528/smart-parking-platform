@@ -6,6 +6,7 @@ import com.smartparking.audit.domain.AuditLog;
 import com.smartparking.audit.infrastructure.AuditLogRepository;
 import com.smartparking.camera.domain.CameraStatus;
 import com.smartparking.camera.infrastructure.CameraRepository;
+import com.smartparking.installation.application.InstallationReadinessService;
 import com.smartparking.parkinglot.domain.*;
 import com.smartparking.parkinglot.dto.request.*;
 import com.smartparking.parkinglot.dto.response.*;
@@ -16,6 +17,7 @@ import java.util.*;
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 @Service
 @Transactional(readOnly = true)
@@ -24,14 +26,17 @@ public class ParkingLotService {
     private final AuditLogRepository auditRepository;
     private final OccupancyCurrentRepository occupancy;
     private final CameraRepository cameras;
+    private final InstallationReadinessService installation;
     private final JsonMapper auditMapper = JsonMapper.builder().build();
 
     public ParkingLotService(ParkingLotRepository repository, AuditLogRepository auditRepository,
-                             OccupancyCurrentRepository occupancy, CameraRepository cameras) {
+                             OccupancyCurrentRepository occupancy, CameraRepository cameras,
+                             InstallationReadinessService installation) {
         this.repository = repository;
         this.auditRepository = auditRepository;
         this.occupancy = occupancy;
         this.cameras = cameras;
+        this.installation = installation;
     }
 
     @Transactional
@@ -60,6 +65,25 @@ public class ParkingLotService {
         repository.flush();
         var response = ParkingLotDetailResponse.from(lot);
         auditRepository.save(new AuditLog(actorId, "UPDATE", lot.getId(), before, json(response)));
+        return response;
+    }
+
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public ParkingLotDetailResponse activate(UUID actorId, UUID id, ActivateParkingLotRequest request) {
+        var lot = requireLot(id);
+        if (lot.getOperationStatus() == OperationStatus.ACTIVE) return ParkingLotDetailResponse.from(lot);
+        if (!Objects.equals(lot.getVersion(), request.version())) {
+            throw new ParkingLotException(ErrorCode.VERSION_CONFLICT, "Parking lot version has changed");
+        }
+        var readiness = installation.check(id);
+        if (!readiness.ready()) {
+            throw new ParkingLotException(ErrorCode.INSTALLATION_INCOMPLETE, "Installation check has unresolved issues");
+        }
+        var before = json(ParkingLotDetailResponse.from(lot));
+        lot.activate();
+        repository.flush();
+        var response = ParkingLotDetailResponse.from(lot);
+        auditRepository.save(new AuditLog(actorId, "ACTIVATE", id, before, json(response)));
         return response;
     }
 
