@@ -20,7 +20,7 @@ public class ParkingLotErrorHandler {
     public ResponseEntity<ErrorResponse> domain(ParkingLotException exception) {
         var status = switch (exception.getCode()) {
             case PARKING_LOT_NOT_FOUND, PARKING_FLOOR_NOT_FOUND, PARKING_ZONE_NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case VERSION_CONFLICT -> HttpStatus.CONFLICT;
+            case VERSION_CONFLICT, INSTALLATION_INCOMPLETE -> HttpStatus.CONFLICT;
             default -> HttpStatus.UNPROCESSABLE_ENTITY;
         };
         return response(status, exception.getCode(), exception.getMessage());

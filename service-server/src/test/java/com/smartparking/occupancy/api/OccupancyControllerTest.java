@@ -67,6 +67,8 @@ class OccupancyControllerTest {
             37.5, 127.0, "", "", List.of(
                 new CreateParkingLotRequest.Floor("B1", -1, List.of("A", "B")),
                 new CreateParkingLotRequest.Floor("B2", -2, List.of("C"))))));
+        lot.activate();
+        lots.saveAndFlush(lot);
         var floor = lot.getFloors().stream().filter(item -> item.getName().equals("B1")).findFirst().orElseThrow();
         var zoneA = floor.getZones().stream().filter(item -> item.getName().equals("A")).findFirst().orElseThrow();
         var zoneB = floor.getZones().stream().filter(item -> item.getName().equals("B")).findFirst().orElseThrow();
