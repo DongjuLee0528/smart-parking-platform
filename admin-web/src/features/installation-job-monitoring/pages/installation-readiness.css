@@ -1,7 +1,7 @@
 .readiness-page { box-sizing: border-box; margin: 0 auto; }
 .readiness-page > p { color: #596579; line-height: 1.5; }
-.readiness-page > button { margin: 16px 0 24px; padding: 10px 16px; border: 0; border-radius: 8px; background: #3182f6; color: #fff; font: inherit; cursor: pointer; }
-.readiness-page > button:disabled { opacity: .5; cursor: not-allowed; }
+.readiness-page button { margin: 16px 0 24px; padding: 10px 16px; border: 0; border-radius: 8px; background: #3182f6; color: #fff; font: inherit; cursor: pointer; }
+.readiness-page button:disabled { opacity: .5; cursor: not-allowed; }
 .readiness-page button:focus-visible, .readiness-page a:focus-visible { outline: 3px solid #3182f6; outline-offset: 2px; }
 .readiness-page section { padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
 .readiness-page h2 { margin: 0 0 16px; font-size: 22px; }
