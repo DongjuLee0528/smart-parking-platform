@@ -79,6 +79,8 @@ class SavedParkingLocationControllerTest {
         vehicleB = vehicles.saveAndFlush(new Vehicle(userB.getId(), "34나5678", "Other", true)).getId();
         var lot = lots.saveAndFlush(new ParkingLot(new CreateParkingLotRequest("Original Lot", "Address",
             37.5, 127.0, "", "", List.of(new CreateParkingLotRequest.Floor("B1", -1, List.of("A"))))));
+        lot.activate();
+        lots.saveAndFlush(lot);
         var zone = lot.getFloors().get(0).getZones().get(0);
         spaceId = spaces.saveAndFlush(new ParkingSpace(zone, "A-01", ParkingSpaceType.GENERAL,
             "[]", true, List.of())).getId();
@@ -154,6 +156,16 @@ class SavedParkingLocationControllerTest {
         mvc.perform(delete(PATH + "/not-a-uuid").header("Authorization", "Bearer token-a"))
             .andExpect(status().isUnprocessableEntity());
         assertThat(locations.findById(UUID.fromString(id)).orElseThrow().getReleasedAt()).isNull();
+    }
+
+    @Test
+    void rejectsSavingLocationInUnpublishedLot() throws Exception {
+        var draft = lots.saveAndFlush(new ParkingLot(new CreateParkingLotRequest("Draft Lot", "Address",
+            37.5, 127.0, "", "", List.of(new CreateParkingLotRequest.Floor("B1", -1, List.of("A"))))));
+        var draftSpace = spaces.saveAndFlush(new ParkingSpace(draft.getFloors().get(0).getZones().get(0),
+            "A-01", ParkingSpaceType.GENERAL, "[]", true, List.of()));
+        save("token-a", vehicleA, draftSpace.getId(), true).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("PARKING_SPACE_NOT_FOUND"));
     }
 
     @Test
