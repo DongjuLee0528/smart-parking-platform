@@ -12,6 +12,7 @@ import com.smartparking.occupancy.dto.response.FloorAvailabilityResponse;
 import com.smartparking.occupancy.infrastructure.OccupancyCurrentRepository;
 import com.smartparking.occupancy.infrastructure.OccupancyHistoryRepository;
 import com.smartparking.parkingfloor.infrastructure.ParkingFloorRepository;
+import com.smartparking.parkinglot.domain.OperationStatus;
 import com.smartparking.parkingspace.domain.ParkingSpace;
 import com.smartparking.parkingspace.infrastructure.ParkingSpaceRepository;
 import jakarta.persistence.EntityManager;
@@ -49,8 +50,8 @@ public class OccupancyService {
     }
 
     @Transactional(readOnly = true)
-    public List<OccupancyStateResponse> floorSnapshot(UUID floorId) {
-        requireActiveFloor(floorId);
+    public List<OccupancyStateResponse> floorSnapshot(UUID floorId, boolean admin) {
+        requireVisibleFloor(floorId, admin);
         var floorSpaces = spaces.findByZoneFloorIdOrderBySpaceNumberAsc(floorId).stream()
             .filter(space -> space.getZone().isActive()).toList();
         var activeIds = floorSpaces.stream().filter(ParkingSpace::isActive).map(ParkingSpace::getId).toList();
@@ -70,13 +71,14 @@ public class OccupancyService {
     }
 
     @Transactional(readOnly = true)
-    public FloorAvailabilityResponse floorAvailability(UUID floorId) {
-        requireActiveFloor(floorId);
+    public FloorAvailabilityResponse floorAvailability(UUID floorId, boolean admin) {
+        requireVisibleFloor(floorId, admin);
         return new FloorAvailabilityResponse(floorId, current.countAvailableByFloorId(floorId));
     }
 
-    private void requireActiveFloor(UUID floorId) {
-        if (floors.findById(floorId).filter(floor -> floor.isActive()).isEmpty()) {
+    private void requireVisibleFloor(UUID floorId, boolean admin) {
+        if (floors.findById(floorId).filter(floor -> floor.isActive() &&
+            (admin || floor.getParkingLot().getOperationStatus() == OperationStatus.ACTIVE)).isEmpty()) {
             throw new OccupancyException(ErrorCode.PARKING_FLOOR_NOT_FOUND, "Parking floor not found");
         }
     }
