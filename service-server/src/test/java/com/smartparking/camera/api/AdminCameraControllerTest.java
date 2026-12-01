@@ -14,6 +14,7 @@ import com.smartparking.camera.application.CameraService;
 import com.smartparking.camera.domain.CameraStatus;
 import com.smartparking.camera.dto.response.CameraPage;
 import com.smartparking.camera.dto.response.CameraResponse;
+import com.smartparking.camera.dto.response.CameraHealthResponse;
 import com.smartparking.global.error.ErrorCode;
 import com.smartparking.global.security.*;
 import com.smartparking.global.security.Role;
@@ -56,6 +57,8 @@ class AdminCameraControllerTest {
         when(service.detail(CAMERA)).thenReturn(response);
         when(service.list(anyInt(), anyInt(), anyString()))
             .thenReturn(new CameraPage(List.of(response), 0, 20, 1));
+        when(service.probe(CAMERA)).thenReturn(new CameraHealthResponse(CAMERA, true, 1920, 1080,
+            java.time.Instant.parse("2026-12-01T00:00:00Z")));
     }
 
     @Test
@@ -83,7 +86,23 @@ class AdminCameraControllerTest {
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("AUTH_TOKEN_INVALID"));
         mvc.perform(get("/api/v1/admin/cameras").header("Authorization", "Bearer user"))
             .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(post("/api/v1/admin/cameras/" + CAMERA + "/connection-test"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/admin/cameras/" + CAMERA + "/connection-test")
+                .header("Authorization", "Bearer user"))
+            .andExpect(status().isForbidden());
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void adminTestsConnectionAndReceivesFrameDetails() throws Exception {
+        mvc.perform(post("/api/v1/admin/cameras/" + CAMERA + "/connection-test")
+                .header("Authorization", "Bearer admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.connected").value(true))
+            .andExpect(jsonPath("$.data.width").value(1920))
+            .andExpect(jsonPath("$.data.height").value(1080))
+            .andExpect(jsonPath("$.data.lastFrameAt").isString());
     }
 
     @Test
