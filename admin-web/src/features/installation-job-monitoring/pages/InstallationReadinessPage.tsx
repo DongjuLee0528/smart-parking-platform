@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { getInstallationReadiness, type InstallationReadiness } from '../api/installationJobApi';
+import axios from 'axios';
+import { activateParkingLot, getInstallationReadiness, type InstallationReadiness } from '../api/installationJobApi';
 import './installation-readiness.css';
 
 const labels: Record<string, string> = {
@@ -23,6 +24,8 @@ export function InstallationReadinessPage() {
   const [result, setResult] = useState<InstallationReadiness | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [activationMessage, setActivationMessage] = useState('');
   const refresh = useCallback(async () => {
     if (!lotId) return;
     setLoading(true);
@@ -35,22 +38,42 @@ export function InstallationReadinessPage() {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  async function activate() {
+    if (!lotId || !result?.ready || result.active || activating ||
+        !window.confirm('이 주차장을 사용자 앱에 공개할까요?')) return;
+    setActivating(true);
+    setActivationMessage('');
+    try {
+      await activateParkingLot(lotId, result.lotVersion);
+      await refresh();
+      setActivationMessage('주차장 운영을 활성화했습니다.');
+    } catch (cause) {
+      await refresh();
+      setActivationMessage(axios.isAxiosError(cause) && cause.response?.status === 409
+        ? '설정이나 버전이 변경되었습니다. 검증 결과를 확인하고 다시 시도하세요.'
+        : '운영 활성화에 실패했습니다. 다시 시도하세요.');
+    } finally { setActivating(false); }
+  }
+
   return <main className="shell readiness-page">
     <Link to={lotId ? `/parking-lots/${encodeURIComponent(lotId)}/floors` : '/'}>층·구역 관리로 돌아가기</Link>
     <h1>설치 완료 검증</h1>
-    <p>현재 등록된 도면, 주차면, 카메라 연결을 확인합니다. 이 검사는 주차장을 공개하지 않습니다.</p>
+    <p>현재 등록된 도면, 주차면, 카메라 연결을 확인합니다. 검증을 통과하면 운영을 활성화할 수 있습니다.</p>
     <button type="button" disabled={loading || !lotId} onClick={() => void refresh()}>다시 검사</button>
+    {activationMessage && <p role="status">{activationMessage}</p>}
     {!lotId && <p role="alert">주차장 ID가 없습니다.</p>}
     {loading && <p role="status">설치 상태를 확인하는 중…</p>}
     {error && <p role="alert">설치 상태를 확인하지 못했습니다. 다시 검사해 주세요.</p>}
     {result && <section aria-label="설치 검증 결과">
-      <h2>{result.ready ? '설치 설정 검증 통과' : `확인할 항목 ${result.issues.length}개`}</h2>
-      {result.ready ? <p>현재 설정이 검증을 통과했습니다. 운영 활성화는 별도 단계입니다.</p>
+      <h2>{result.active ? '운영 중' : result.ready ? '설치 설정 검증 통과' : `확인할 항목 ${result.issues.length}개`}</h2>
+      {result.ready ? <p>현재 설정이 검증을 통과했습니다.</p>
         : <ul>{result.issues.map((issue, index) => <li key={`${issue.code}-${issue.floorId}-${issue.spaceId}-${index}`}>
           <span>{labels[issue.code] ?? issue.code}</span>
           {issue.spaceId && <small>주차면 {issue.spaceId.slice(0, 8)}</small>}
           {issue.floorId && <Link to={`/floors/${issue.floorId}/map`}>층 도면 열기</Link>}
         </li>)}</ul>}
+      {!result.active && <button type="button" disabled={!result.ready || activating}
+        onClick={() => void activate()}>{activating ? '활성화 중…' : '주차장 운영 활성화'}</button>}
     </section>}
   </main>;
 }
