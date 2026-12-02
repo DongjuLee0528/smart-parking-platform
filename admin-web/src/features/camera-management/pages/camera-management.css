@@ -1,0 +1,6 @@
+.camera-management-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.camera-management-controls select { min-width: 180px; max-width: 100%; padding: 8px; font: inherit; }
+.camera-management-controls button { padding: 9px 14px; font: inherit; cursor: pointer; }
+.camera-management-controls button:disabled { cursor: not-allowed; }
+.camera-management :is(button, select, a):focus-visible { outline: 3px solid #3182f6; outline-offset: 2px; }
+@media (max-width: 480px) { .camera-management-controls { align-items: stretch; flex-direction: column; } }
