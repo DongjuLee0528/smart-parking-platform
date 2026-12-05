@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useAuthSession } from '../features/authentication/hooks/useAuthSession';
 
 export function DashboardPage() {
@@ -27,6 +27,7 @@ export function DashboardPage() {
       <h1>Smart Parking Admin</h1>
       <p>Signed in as {user?.displayName}</p>
       <button type="button" onClick={() => void leave()}>Sign out</button>
+      <p><Link to="/cameras">Test CCTV connections</Link></p>
       {logoutError && <p role="alert">{logoutError}</p>}
       <form onSubmit={openMap}>
         <label htmlFor="floor-id">Floor ID</label>
