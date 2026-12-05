@@ -4,15 +4,18 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.smartparking.audit.domain.AuditLog;
 import com.smartparking.audit.infrastructure.AuditLogRepository;
+import com.smartparking.aiintegration.infrastructure.AiCameraProbeClient;
 import com.smartparking.camera.domain.Camera;
 import com.smartparking.camera.dto.request.CreateCameraRequest;
 import com.smartparking.camera.dto.request.UpdateCameraConfigurationRequest;
+import com.smartparking.camera.dto.response.CameraHealthResponse;
 import com.smartparking.camera.dto.response.CameraPage;
 import com.smartparking.camera.dto.response.CameraResponse;
 import com.smartparking.camera.infrastructure.CameraRepository;
 import com.smartparking.global.error.ErrorCode;
 import com.smartparking.parkingzone.domain.ParkingZone;
 import com.smartparking.parkingzone.infrastructure.ParkingZoneRepository;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -27,12 +30,15 @@ public class CameraService {
     private final CameraRepository repository;
     private final ParkingZoneRepository zones;
     private final AuditLogRepository audits;
+    private final AiCameraProbeClient probeClient;
     private final JsonMapper auditMapper = JsonMapper.builder().findAndAddModules().build();
 
-    public CameraService(CameraRepository repository, ParkingZoneRepository zones, AuditLogRepository audits) {
+    public CameraService(CameraRepository repository, ParkingZoneRepository zones, AuditLogRepository audits,
+                         AiCameraProbeClient probeClient) {
         this.repository = repository;
         this.zones = zones;
         this.audits = audits;
+        this.probeClient = probeClient;
     }
 
     @Transactional
@@ -59,6 +65,19 @@ public class CameraService {
 
     public CameraResponse detail(UUID id) {
         return CameraResponse.from(requireCamera(id));
+    }
+
+    @Transactional
+    public CameraHealthResponse probe(UUID id) {
+        var camera = requireCamera(id);
+        var result = probeClient.probe(camera.getStreamKeyRef());
+        var observedAt = Instant.now();
+        if (repository.updateObservedStatus(id, camera.getConfigVersion(),
+            result.connected() ? "ONLINE" : "OFFLINE", observedAt) != 1) {
+            throw new CameraException(ErrorCode.VERSION_CONFLICT, "Camera configuration changed during probe");
+        }
+        return new CameraHealthResponse(id, result.connected(), result.width(), result.height(),
+            result.connected() ? observedAt : camera.getLastFrameAt());
     }
 
     public CameraPage list(int page, int size, String sort) {

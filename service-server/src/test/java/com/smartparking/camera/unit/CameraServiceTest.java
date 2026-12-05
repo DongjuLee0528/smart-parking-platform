@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import com.smartparking.audit.domain.AuditLog;
 import com.smartparking.audit.infrastructure.AuditLogRepository;
+import com.smartparking.aiintegration.infrastructure.AiCameraProbeClient;
 import com.smartparking.camera.application.CameraException;
 import com.smartparking.camera.application.CameraService;
 import com.smartparking.camera.domain.Camera;
@@ -30,7 +31,8 @@ class CameraServiceTest {
     private final CameraRepository repository = mock(CameraRepository.class);
     private final ParkingZoneRepository zones = mock(ParkingZoneRepository.class);
     private final AuditLogRepository audits = mock(AuditLogRepository.class);
-    private final CameraService service = new CameraService(repository, zones, audits);
+    private final AiCameraProbeClient probeClient = mock(AiCameraProbeClient.class);
+    private final CameraService service = new CameraService(repository, zones, audits, probeClient);
     private final UUID actorId = UUID.randomUUID();
     private final UUID zoneId = UUID.randomUUID();
     private final UUID cameraId = UUID.randomUUID();
@@ -125,5 +127,42 @@ class CameraServiceTest {
                 error -> assertThat(error.getCode()).isEqualTo(ErrorCode.CAMERA_NOT_FOUND));
         assertThatThrownBy(() -> service.list(0, 101, "name,asc")).isInstanceOf(CameraException.class);
         verifyNoInteractions(audits);
+    }
+
+    @Test
+    void probeUpdatesStatusOnlyForCurrentConfiguration() {
+        var camera = new Camera(zone(), "Entrance", "CAMERA_ENTRANCE_RTSP");
+        ReflectionTestUtils.setField(camera, "id", cameraId);
+        ReflectionTestUtils.setField(camera, "configVersion", 2L);
+        when(repository.findById(cameraId)).thenReturn(Optional.of(camera));
+        when(probeClient.probe("CAMERA_ENTRANCE_RTSP"))
+            .thenReturn(new AiCameraProbeClient.ProbeResult(true, 1920, 1080, Instant.now()));
+        when(repository.updateObservedStatus(eq(cameraId), eq(2L), eq("ONLINE"), any())).thenReturn(1);
+        var result = service.probe(cameraId);
+        assertThat(result.connected()).isTrue();
+        assertThat(result.width()).isEqualTo(1920);
+        assertThat(result.height()).isEqualTo(1080);
+        assertThat(result.lastFrameAt()).isNotNull();
+
+        when(repository.updateObservedStatus(eq(cameraId), eq(2L), eq("ONLINE"), any())).thenReturn(0);
+        assertThatThrownBy(() -> service.probe(cameraId))
+            .isInstanceOfSatisfying(CameraException.class,
+                error -> assertThat(error.getCode()).isEqualTo(ErrorCode.VERSION_CONFLICT));
+    }
+
+    @Test
+    void failedProbeMarksCameraOfflineAndKeepsLastFrame() {
+        var camera = new Camera(zone(), "Entrance", "CAMERA_ENTRANCE_RTSP");
+        ReflectionTestUtils.setField(camera, "id", cameraId);
+        ReflectionTestUtils.setField(camera, "configVersion", 0L);
+        var oldFrame = Instant.parse("2026-01-01T00:00:00Z");
+        ReflectionTestUtils.setField(camera, "lastFrameAt", oldFrame);
+        when(repository.findById(cameraId)).thenReturn(Optional.of(camera));
+        when(probeClient.probe("CAMERA_ENTRANCE_RTSP"))
+            .thenReturn(new AiCameraProbeClient.ProbeResult(false, null, null, null));
+        when(repository.updateObservedStatus(eq(cameraId), eq(0L), eq("OFFLINE"), any())).thenReturn(1);
+        var result = service.probe(cameraId);
+        assertThat(result.connected()).isFalse();
+        assertThat(result.lastFrameAt()).isEqualTo(oldFrame);
     }
 }
