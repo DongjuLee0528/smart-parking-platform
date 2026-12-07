@@ -61,3 +61,33 @@ def test_probe_reads_local_env_file(monkeypatch, tmp_path) -> None:
         headers={"Authorization": "Bearer test-only-token"})
     assert response.status_code == 200
     app.state.camera_probe.probe.assert_called_once_with("rtsp://example.test/stream")
+
+
+def test_capture_requires_token_and_returns_jpeg(monkeypatch) -> None:
+    monkeypatch.setenv("CAMERA_ENTRANCE_RTSP", "rtsp://example.test/stream")
+    app = create_app(Settings(camera_probe_token="test-only-token"))
+    app.state.camera_probe = Mock()
+    captured = datetime(2026, 12, 1, tzinfo=UTC)
+    app.state.camera_probe.capture_jpeg.return_value = (b"\xff\xd8\xff\xd9", 32, 16, captured)
+    client = TestClient(app)
+    path = "/internal/v1/cameras/capture"
+    payload = {"streamKeyRef": "CAMERA_ENTRANCE_RTSP"}
+    assert client.post(path, json=payload).status_code == 401
+    response = client.post(path, json=payload,
+                           headers={"Authorization": "Bearer test-only-token"})
+    assert response.status_code == 200
+    assert response.content == b"\xff\xd8\xff\xd9"
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers["x-image-width"] == "32"
+    assert response.headers["x-captured-at"] == captured.isoformat()
+    app.state.camera_probe.capture_jpeg.assert_called_once_with("rtsp://example.test/stream")
+
+
+def test_capture_without_frame_reports_unavailable(monkeypatch) -> None:
+    monkeypatch.delenv("CAMERA_ENTRANCE_RTSP", raising=False)
+    app = create_app(Settings(camera_probe_token="test-only-token"))
+    response = TestClient(app).post("/internal/v1/cameras/capture",
+        json={"streamKeyRef": "CAMERA_ENTRANCE_RTSP"},
+        headers={"Authorization": "Bearer test-only-token"})
+    assert response.status_code == 503
+    assert "rtsp" not in response.text.lower()

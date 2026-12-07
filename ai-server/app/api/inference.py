@@ -3,7 +3,7 @@ import re
 import secrets
 
 from dotenv import dotenv_values
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/internal/v1")
@@ -31,10 +31,7 @@ def authorized(request: Request, authorization: str | None = Header(default=None
 @router.post("/cameras/probe", response_model=CameraProbeResponse,
              dependencies=[Depends(authorized)])
 def probe_camera(payload: CameraProbeRequest, request: Request) -> CameraProbeResponse:
-    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,127}", payload.streamKeyRef):
-        raise HTTPException(status_code=422, detail="Invalid camera reference")
-    url = (os.environ.get(payload.streamKeyRef)
-           or dotenv_values(".env").get(payload.streamKeyRef) or "")
+    url = camera_url(payload.streamKeyRef)
     if not url.startswith("rtsp://") and not url.startswith("rtsps://"):
         return CameraProbeResponse(connected=False)
     result = request.app.state.camera_probe.probe(url)
@@ -43,3 +40,25 @@ def probe_camera(payload: CameraProbeRequest, request: Request) -> CameraProbeRe
     width, height, captured_at = result
     return CameraProbeResponse(connected=True, width=width, height=height,
                                lastFrameAt=captured_at.isoformat())
+
+
+@router.post("/cameras/capture", dependencies=[Depends(authorized)])
+def capture_camera(payload: CameraProbeRequest, request: Request) -> Response:
+    url = camera_url(payload.streamKeyRef)
+    if not url:
+        raise HTTPException(status_code=503, detail="Camera stream unavailable")
+    result = request.app.state.camera_probe.capture_jpeg(url)
+    if result is None:
+        raise HTTPException(status_code=503, detail="Camera stream unavailable")
+    jpeg, width, height, captured_at = result
+    return Response(jpeg, media_type="image/jpeg", headers={
+        "X-Image-Width": str(width), "X-Image-Height": str(height),
+        "X-Captured-At": captured_at.isoformat(), "Cache-Control": "no-store",
+    })
+
+
+def camera_url(stream_key_ref: str) -> str:
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,127}", stream_key_ref):
+        raise HTTPException(status_code=422, detail="Invalid camera reference")
+    url = os.environ.get(stream_key_ref) or dotenv_values(".env").get(stream_key_ref) or ""
+    return url if url.startswith(("rtsp://", "rtsps://")) else ""
