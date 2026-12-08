@@ -62,4 +62,31 @@ class AiCameraProbeClientTest {
                 assertThat(error.getMessage()).doesNotContain("test-only-token", "127.0.0.1");
             });
     }
+
+    @Test
+    void capturesBoundedJpegWithFrameMetadata() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/internal/v1/cameras/capture", exchange -> {
+            byte[] jpeg = new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xd9};
+            exchange.getResponseHeaders().set("Content-Type", "image/jpeg");
+            exchange.getResponseHeaders().set("X-Image-Width", "32");
+            exchange.getResponseHeaders().set("X-Image-Height", "16");
+            exchange.getResponseHeaders().set("X-Captured-At", "2026-12-06T00:00:00+00:00");
+            exchange.sendResponseHeaders(200, jpeg.length);
+            exchange.getResponseBody().write(jpeg);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new AiCameraProbeClient("http://127.0.0.1:" + server.getAddress().getPort(),
+                "test-only-token", mapper);
+            var image = client.capture("CAMERA_ENTRANCE_RTSP");
+            assertThat(image.jpeg()).containsExactly((byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xd9);
+            assertThat(image.width()).isEqualTo(32);
+            assertThat(image.height()).isEqualTo(16);
+            assertThat(image.capturedAt()).isEqualTo(Instant.parse("2026-12-06T00:00:00Z"));
+        } finally {
+            server.stop(0);
+        }
+    }
 }
