@@ -4,6 +4,8 @@ export type Camera = { id: string; name: string; floorId: string; zoneId: string
   lastFrameAt: string | null };
 export type CameraHealth = { cameraId: string; connected: boolean; width: number | null;
   height: number | null; lastFrameAt: string | null };
+export type ReferenceImage = { id: string; cameraId: string; configVersion: number;
+  width: number; height: number; capturedAt: string };
 
 export async function getCameras(): Promise<Camera[]> {
   const cameras: Camera[] = [];
@@ -21,4 +23,26 @@ export async function testCameraConnection(cameraId: string): Promise<CameraHeal
     `/admin/cameras/${encodeURIComponent(cameraId)}/connection-test`,
   );
   return response.data.data;
+}
+
+export async function getReferenceImages(cameraId: string): Promise<ReferenceImage[]> {
+  const response = await apiClient.get<{ data: { items: ReferenceImage[] } }>(
+    `/admin/cameras/${encodeURIComponent(cameraId)}/reference-images`,
+  );
+  return response.data.data.items;
+}
+
+export async function captureReferenceImage(cameraId: string): Promise<ReferenceImage> {
+  const response = await apiClient.post<{ data: ReferenceImage }>(
+    `/admin/cameras/${encodeURIComponent(cameraId)}/reference-images`,
+  );
+  return response.data.data;
+}
+
+export async function getReferenceImageBlob(cameraId: string, imageId: string): Promise<Blob> {
+  const response = await apiClient.get<Blob>(
+    `/admin/cameras/${encodeURIComponent(cameraId)}/reference-images/${encodeURIComponent(imageId)}/image`,
+    { responseType: 'blob' },
+  );
+  return response.data;
 }

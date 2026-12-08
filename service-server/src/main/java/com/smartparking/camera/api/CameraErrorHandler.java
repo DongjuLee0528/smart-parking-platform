@@ -20,8 +20,8 @@ public class CameraErrorHandler {
     @ExceptionHandler(CameraException.class)
     public ResponseEntity<ErrorResponse> domain(CameraException exception) {
         var status = switch (exception.getCode()) {
-            case CAMERA_NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case AI_SERVICE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case CAMERA_NOT_FOUND, CAMERA_REFERENCE_IMAGE_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case AI_SERVICE_UNAVAILABLE, CAMERA_STREAM_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case VERSION_CONFLICT, CAMERA_CONFLICT -> HttpStatus.CONFLICT;
             default -> HttpStatus.UNPROCESSABLE_ENTITY;
         };

@@ -4,3 +4,7 @@
 .camera-management-controls button:disabled { cursor: not-allowed; }
 .camera-management :is(button, select, a):focus-visible { outline: 3px solid #3182f6; outline-offset: 2px; }
 @media (max-width: 480px) { .camera-management-controls { align-items: stretch; flex-direction: column; } }
+.camera-reference-images { display: grid; gap: 12px; margin-top: 24px; max-width: 720px; }
+.camera-reference-images h2, .camera-reference-images p { margin: 0; }
+.camera-reference-images button, .camera-reference-images select { width: fit-content; max-width: 100%; padding: 9px; font: inherit; }
+.camera-reference-images img { display: block; max-width: 100%; height: auto; border-radius: 8px; }

@@ -3,10 +3,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { CameraConnectionStatus } from '../../../src/features/camera-management/components/CameraConnectionStatus';
 import { CameraManagementPage } from '../../../src/features/camera-management/pages/CameraManagementPage';
-import { getCameras, testCameraConnection } from '../../../src/features/camera-management/api/cameraApi';
+import { captureReferenceImage, getCameras, getReferenceImageBlob, getReferenceImages,
+  testCameraConnection } from '../../../src/features/camera-management/api/cameraApi';
 
 vi.mock('../../../src/features/camera-management/api/cameraApi', () => ({
-  getCameras: vi.fn(), testCameraConnection: vi.fn(),
+  getCameras: vi.fn(), testCameraConnection: vi.fn(), getReferenceImages: vi.fn(),
+  captureReferenceImage: vi.fn(), getReferenceImageBlob: vi.fn(),
 }));
 
 function page() {
@@ -22,7 +24,10 @@ describe('camera management skeleton', () => {
 });
 
 describe('CCTV connection test', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getReferenceImages).mockResolvedValue([]);
+  });
 
   it('shows measured connection details after a successful test', async () => {
     vi.mocked(getCameras).mockResolvedValue([{ id: 'cam-1', name: 'Entrance', floorId: 'f1',
@@ -46,5 +51,37 @@ describe('CCTV connection test', () => {
     expect(await screen.findByText('Connection failed')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('could not run');
+  });
+
+  it('captures and previews a saved reference image', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:reference') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    const image = { id: 'image-1', cameraId: 'cam-1', configVersion: 0, width: 32,
+      height: 16, capturedAt: '2026-12-06T00:00:00Z' };
+    vi.mocked(getCameras).mockResolvedValue([{ id: 'cam-1', name: 'Entrance', floorId: 'f1',
+      zoneId: 'z1', status: 'ONLINE', lastFrameAt: null }]);
+    vi.mocked(getReferenceImages).mockResolvedValue([]);
+    vi.mocked(captureReferenceImage).mockResolvedValue(image);
+    vi.mocked(getReferenceImageBlob).mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Capture reference image' }));
+    await waitFor(() => expect(captureReferenceImage).toHaveBeenCalledWith('cam-1'));
+    expect(await screen.findByRole('img', { name: 'Selected camera reference frame' }))
+      .toHaveAttribute('src', 'blob:reference');
+    expect(getReferenceImageBlob).toHaveBeenCalledWith('cam-1', 'image-1');
+    confirm.mockRestore();
+  });
+
+  it('keeps the saved list unchanged when capture fails', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(getCameras).mockResolvedValue([{ id: 'cam-1', name: 'Entrance', floorId: 'f1',
+      zoneId: 'z1', status: 'OFFLINE', lastFrameAt: null }]);
+    vi.mocked(captureReferenceImage).mockRejectedValue(new Error('Camera offline'));
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Capture reference image' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not capture');
+    expect(screen.getByText('No reference images saved yet.')).toBeInTheDocument();
+    confirm.mockRestore();
   });
 });
