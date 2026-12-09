@@ -6,6 +6,9 @@ from dotenv import dotenv_values
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
+from app.parking_space_candidate.generator import ParkingSpaceCandidateGenerator
+from app.schemas.parking_space_candidate import ParkingSpaceCandidateResult
+
 router = APIRouter(prefix="/internal/v1")
 
 
@@ -62,3 +65,19 @@ def camera_url(stream_key_ref: str) -> str:
         raise HTTPException(status_code=422, detail="Invalid camera reference")
     url = os.environ.get(stream_key_ref) or dotenv_values(".env").get(stream_key_ref) or ""
     return url if url.startswith(("rtsp://", "rtsps://")) else ""
+
+
+@router.post("/parking-space-candidates/generate", response_model=ParkingSpaceCandidateResult,
+             dependencies=[Depends(authorized)])
+async def generate_parking_space_candidates(request: Request) -> ParkingSpaceCandidateResult:
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "image/jpeg":
+        raise HTTPException(status_code=415, detail="JPEG reference image required")
+    image = bytearray()
+    async for chunk in request.stream():
+        if len(image) + len(chunk) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Reference image too large")
+        image.extend(chunk)
+    try:
+        return ParkingSpaceCandidateGenerator().generate(bytes(image))
+    except ValueError as exception:
+        raise HTTPException(status_code=422, detail=str(exception)) from exception
