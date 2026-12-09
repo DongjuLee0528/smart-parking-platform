@@ -11,9 +11,13 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.smartparking.auth.application.AuthService;
 import com.smartparking.camera.application.CameraException;
 import com.smartparking.camera.application.CameraService;
+import com.smartparking.camera.application.CameraReferenceImageService;
 import com.smartparking.camera.domain.CameraStatus;
+import com.smartparking.camera.domain.CameraReferenceImage;
 import com.smartparking.camera.dto.response.CameraPage;
 import com.smartparking.camera.dto.response.CameraResponse;
+import com.smartparking.camera.dto.response.CameraReferenceImagePage;
+import com.smartparking.camera.dto.response.CameraReferenceImageResponse;
 import com.smartparking.camera.dto.response.CameraHealthResponse;
 import com.smartparking.global.error.ErrorCode;
 import com.smartparking.global.security.*;
@@ -22,6 +26,7 @@ import com.smartparking.service.config.SecurityConfig;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +36,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
@@ -44,11 +50,12 @@ class AdminCameraControllerTest {
         """.formatted(ZONE);
     @Autowired WebApplicationContext context;
     @Autowired CameraService service;
+    @Autowired CameraReferenceImageService referenceImages;
     MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        reset(service);
+        reset(service, referenceImages);
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         var response = new CameraResponse(CAMERA, UUID.randomUUID(), UUID.randomUUID(), ZONE,
             "Entrance", "CAMERA_ENTRANCE_RTSP", CameraStatus.OFFLINE, null, 0L);
@@ -59,6 +66,11 @@ class AdminCameraControllerTest {
             .thenReturn(new CameraPage(List.of(response), 0, 20, 1));
         when(service.probe(CAMERA)).thenReturn(new CameraHealthResponse(CAMERA, true, 1920, 1080,
             java.time.Instant.parse("2026-12-01T00:00:00Z")));
+        var image = new CameraReferenceImageResponse(UUID.randomUUID(), CAMERA, 0, 1920, 1080,
+            Instant.parse("2026-12-01T00:00:00Z"));
+        when(referenceImages.capture(ACTOR, CAMERA)).thenReturn(image);
+        when(referenceImages.list(CAMERA, 0, 20))
+            .thenReturn(new CameraReferenceImagePage(List.of(image), 0, 20, 1));
     }
 
     @Test
@@ -106,6 +118,49 @@ class AdminCameraControllerTest {
     }
 
     @Test
+    void adminCapturesAndListsReferenceImages() throws Exception {
+        var path = "/api/v1/admin/cameras/" + CAMERA + "/reference-images";
+        mvc.perform(post(path).header("Authorization", "Bearer admin"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.width").value(1920));
+        mvc.perform(get(path).header("Authorization", "Bearer admin"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(post(path).header("Authorization", "Bearer user"))
+            .andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization", "Bearer user"))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void referenceImageBytesRequireAdminAndBelongToCamera() throws Exception {
+        var imageId = UUID.randomUUID();
+        var jpeg = new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xd9};
+        var image = new CameraReferenceImage(CAMERA, 0, 32, 16,
+            Instant.parse("2026-12-01T00:00:00Z"), jpeg);
+        ReflectionTestUtils.setField(image, "id", imageId);
+        when(referenceImages.image(CAMERA, imageId)).thenReturn(image);
+        var path = "/api/v1/admin/cameras/" + CAMERA + "/reference-images/" + imageId + "/image";
+        mvc.perform(get(path).header("Authorization", "Bearer admin"))
+            .andExpect(status().isOk()).andExpect(content().bytes(jpeg))
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+        mvc.perform(get(path).header("Authorization", "Bearer user"))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void cameraStreamFailureUsesStandardErrorResponse() throws Exception {
+        when(referenceImages.capture(ACTOR, CAMERA))
+            .thenThrow(new CameraException(ErrorCode.CAMERA_STREAM_UNAVAILABLE, "Camera stream unavailable"));
+        mvc.perform(post("/api/v1/admin/cameras/" + CAMERA + "/reference-images")
+                .header("Authorization", "Bearer admin"))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.code").value("CAMERA_STREAM_UNAVAILABLE"))
+            .andExpect(jsonPath("$.traceId").isString())
+            .andExpect(jsonPath("$.details").isMap());
+    }
+
+    @Test
     void rejectsMalformedBodiesAndRawRtspUrls() throws Exception {
         for (String invalid : List.of("{}", "{", BODY.replace("CAMERA_ENTRANCE_RTSP", "rtsp://camera.example/stream"))) {
             mvc.perform(post("/api/v1/admin/cameras").header("Authorization", "Bearer admin")
@@ -140,6 +195,7 @@ class AdminCameraControllerTest {
     @Import({SecurityConfig.class, AdminCameraController.class, CameraErrorHandler.class})
     static class Config {
         @Bean CameraService service() { return mock(CameraService.class); }
+        @Bean CameraReferenceImageService referenceImages() { return mock(CameraReferenceImageService.class); }
         @Bean ObjectMapper objectMapper() { return JsonMapper.builder().findAndAddModules().build(); }
         @Bean JsonAuthenticationEntryPoint entryPoint(ObjectMapper mapper) { return new JsonAuthenticationEntryPoint(mapper); }
         @Bean JsonAccessDeniedHandler denied(ObjectMapper mapper) { return new JsonAccessDeniedHandler(mapper); }
