@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../../nearby_parking_lots/presentation/nearby_parking_lot_search_page.dart';
 import '../../application/current_location_controller.dart';
 import '../../application/location_permission_controller.dart';
 import '../../domain/current_location.dart';
@@ -27,7 +28,7 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt> {
   CurrentLocationFailure? _locationFailure;
 
   Future<void> _request() async {
-    if (_requesting || _locating) return;
+    if (_requesting || _locating || _openingSettings) return;
     setState(() {
       _requesting = true;
       _feedback = null;
@@ -44,8 +45,9 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt> {
       feedback = switch (permission) {
         LocationPermission.whileInUse || LocationPermission.always =>
           '위치 접근이 허용되었어요.',
-        LocationPermission.denied || LocationPermission.deniedForever =>
-          '위치 접근이 허용되지 않았어요.',
+        LocationPermission.denied => '위치 접근이 허용되지 않았어요.',
+        LocationPermission.deniedForever =>
+          '위치 권한이 영구적으로 거부되었어요. 앱 설정에서 허용할 수 있어요.',
         _ => '위치 권한을 확인하지 못했어요.',
       };
     } catch (_) {
