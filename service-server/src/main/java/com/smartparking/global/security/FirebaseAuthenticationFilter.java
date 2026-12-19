@@ -1,3 +1,4 @@
+
 package com.smartparking.global.security;
 
 import com.smartparking.auth.application.AuthService;
@@ -8,6 +9,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -15,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
+@ConditionalOnProperty(name = "firebase.enabled", havingValue = "true", matchIfMissing = true)
 public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Pattern BEARER_TOKEN = Pattern.compile("^Bearer ([^\\s]+)$", Pattern.CASE_INSENSITIVE);
