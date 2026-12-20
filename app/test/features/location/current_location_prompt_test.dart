@@ -10,6 +10,14 @@ import 'package:smart_parking_app/features/location/presentation/widgets/locatio
 
 class _Permission extends LocationPermissionController {
   final result = Completer<LocationPermission>();
+  int settingsRequests = 0;
+  bool settingsOpened = false;
+
+  @override
+  Future<bool> openSettings() async {
+    settingsRequests++;
+    return settingsOpened;
+  }
 
   @override
   Future<LocationPermission> request() => result.future;
