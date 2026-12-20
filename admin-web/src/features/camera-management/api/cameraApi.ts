@@ -6,6 +6,9 @@ export type CameraHealth = { cameraId: string; connected: boolean; width: number
   height: number | null; lastFrameAt: string | null };
 export type ReferenceImage = { id: string; cameraId: string; configVersion: number;
   width: number; height: number; capturedAt: string };
+export type LineCandidate = { kind: 'LINE'; points: [{ x: number; y: number }, { x: number; y: number }] };
+export type CandidateResult = { cameraId: string; referenceImageId: string;
+  width: number; height: number; candidates: LineCandidate[] };
 
 export async function getCameras(): Promise<Camera[]> {
   const cameras: Camera[] = [];
@@ -45,4 +48,11 @@ export async function getReferenceImageBlob(cameraId: string, imageId: string): 
     { responseType: 'blob' },
   );
   return response.data;
+}
+
+export async function generateCandidates(cameraId: string, imageId: string): Promise<CandidateResult> {
+  const response = await apiClient.post<{ data: CandidateResult }>(
+    `/admin/cameras/${encodeURIComponent(cameraId)}/reference-images/${encodeURIComponent(imageId)}/candidates`,
+  );
+  return response.data.data;
 }
