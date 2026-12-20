@@ -22,6 +22,8 @@ import com.smartparking.camera.dto.response.CameraHealthResponse;
 import com.smartparking.global.error.ErrorCode;
 import com.smartparking.global.security.*;
 import com.smartparking.global.security.Role;
+import com.smartparking.installation.application.ParkingSpaceCandidateService;
+import com.smartparking.installation.dto.response.ParkingSpaceCandidateResponse;
 import com.smartparking.service.config.SecurityConfig;
 import java.util.List;
 import java.util.Set;
@@ -51,11 +53,12 @@ class AdminCameraControllerTest {
     @Autowired WebApplicationContext context;
     @Autowired CameraService service;
     @Autowired CameraReferenceImageService referenceImages;
+    @Autowired ParkingSpaceCandidateService candidateService;
     MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        reset(service, referenceImages);
+        reset(service, referenceImages, candidateService);
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         var response = new CameraResponse(CAMERA, UUID.randomUUID(), UUID.randomUUID(), ZONE,
             "Entrance", "CAMERA_ENTRANCE_RTSP", CameraStatus.OFFLINE, null, 0L);
@@ -149,6 +152,28 @@ class AdminCameraControllerTest {
     }
 
     @Test
+    void candidateGenerationRequiresAdminAndReportsResultOrServiceFailure() throws Exception {
+        var imageId = UUID.randomUUID();
+        var path = "/api/v1/admin/cameras/" + CAMERA + "/reference-images/" + imageId + "/candidates";
+        when(candidateService.generate(CAMERA, imageId)).thenReturn(
+            new ParkingSpaceCandidateResponse(CAMERA, imageId, 32, 16, List.of()));
+        mvc.perform(post(path)).andExpect(status().isUnauthorized());
+        mvc.perform(post(path).header("Authorization", "Bearer user"))
+            .andExpect(status().isForbidden());
+        verifyNoInteractions(candidateService);
+        mvc.perform(post(path).header("Authorization", "Bearer admin"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.referenceImageId").value(imageId.toString()))
+            .andExpect(jsonPath("$.data.candidates").isArray());
+        when(candidateService.generate(CAMERA, imageId))
+            .thenThrow(new CameraException(ErrorCode.AI_SERVICE_UNAVAILABLE, "Candidate service unavailable"));
+        mvc.perform(post(path).header("Authorization", "Bearer admin"))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.code").value("AI_SERVICE_UNAVAILABLE"))
+            .andExpect(jsonPath("$.traceId").isString());
+    }
+
+    @Test
     void cameraStreamFailureUsesStandardErrorResponse() throws Exception {
         when(referenceImages.capture(ACTOR, CAMERA))
             .thenThrow(new CameraException(ErrorCode.CAMERA_STREAM_UNAVAILABLE, "Camera stream unavailable"));
@@ -196,6 +221,7 @@ class AdminCameraControllerTest {
     static class Config {
         @Bean CameraService service() { return mock(CameraService.class); }
         @Bean CameraReferenceImageService referenceImages() { return mock(CameraReferenceImageService.class); }
+        @Bean ParkingSpaceCandidateService candidateService() { return mock(ParkingSpaceCandidateService.class); }
         @Bean ObjectMapper objectMapper() { return JsonMapper.builder().findAndAddModules().build(); }
         @Bean JsonAuthenticationEntryPoint entryPoint(ObjectMapper mapper) { return new JsonAuthenticationEntryPoint(mapper); }
         @Bean JsonAccessDeniedHandler denied(ObjectMapper mapper) { return new JsonAccessDeniedHandler(mapper); }
