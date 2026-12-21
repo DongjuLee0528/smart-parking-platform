@@ -1,5 +1,7 @@
 import '../../occupancy/domain/occupancy_state.dart';
 
+const floorObservationMaxAge = Duration(minutes: 5);
+
 class FloorMapSnapshot {
   const FloorMapSnapshot({
     required this.floorId,
@@ -71,6 +73,9 @@ class FloorMapSpace {
   final List<FloorMapPoint> mapPolygon;
   final ParkingSpaceType type;
   final DateTime? observedAt;
+
+  bool isObservationStaleAt(DateTime now) => observedAt != null &&
+      !observedAt!.add(floorObservationMaxAge).isAfter(now);
 }
 
 class FloorMapPoint {
