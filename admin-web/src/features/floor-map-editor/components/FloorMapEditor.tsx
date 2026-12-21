@@ -137,6 +137,14 @@ export function FloorMapEditor({ floorId, onDirtyChange }: Props) {
     if (!points) { report('도면 밖으로 벗어납니다. 주차면을 안쪽으로 옮긴 뒤 회전하세요.', true); return; }
     update(selected, { mapPolygon: points });
   }
+  function removeSelected() {
+    if (selected === null || !current || busy || !window.confirm('이 주차면을 삭제할까요? 변경 사항을 저장하면 적용됩니다.')) return;
+    if (current.id === null) setSpaces((old) => old.filter((_, index) => index !== selected));
+    else setSpaces((old) => old.map((space, index) => index === selected ? { ...space, active: false } : space));
+    setSelected(null);
+    setDirty(true);
+    report('주차면 삭제를 저장할 준비가 됐습니다.');
+  }
   async function upload() {
     if (!file || !map || busy || dirty) return;
     setBusy(true);
@@ -260,6 +268,7 @@ export function FloorMapEditor({ floorId, onDirtyChange }: Props) {
               onChange={(event) => setCoordinate('y', Number(event.target.value))} /></label>
           </div>
           <button type="button" className="map-rotate" disabled={busy} onClick={rotateSelected}>오른쪽으로 90° 회전</button>
+          <button type="button" className="map-delete" disabled={busy} onClick={removeSelected}>주차면 삭제</button>
           <p className="map-help">드래그하거나 좌표를 직접 수정하세요. 방향은 주차면 모양을 회전해 저장합니다.</p>
           {cameraError ? <p role="alert" className="map-message map-error">카메라 목록을 불러오지 못했습니다. 새로고침하세요.</p>
             : <CameraMappingEditor key={current.id ?? 'new-' + selected} space={current} cameras={cameras}
