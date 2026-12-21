@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../../occupancy/domain/occupancy_state.dart';
 import '../../../occupancy/presentation/widgets/occupancy_state_badge.dart';
 import '../../domain/floor_map_snapshot.dart';
 
 class ParkingSpaceDetailSheet extends StatelessWidget {
-  const ParkingSpaceDetailSheet({super.key, required this.space});
+  const ParkingSpaceDetailSheet({super.key, required this.space, this.unconfirmed = false});
 
   final FloorMapSpace space;
+  final bool unconfirmed;
 
   String get _typeLabel => switch (space.type) {
     ParkingSpaceType.general => '일반',
@@ -42,7 +44,8 @@ class ParkingSpaceDetailSheet extends StatelessWidget {
             Text(_typeLabel),
             const SizedBox(height: 16),
             const Text('현재 상태'),
-            OccupancyStateBadge(state: space.state),
+            OccupancyStateBadge(state: unconfirmed ? OccupancyState.unknown : space.state),
+            if (unconfirmed) const Text('마지막 관측 정보 · 현재 상태 미확인'),
             const SizedBox(height: 16),
             const Text('마지막 갱신 시각'),
             Text(_observedAtLabel),

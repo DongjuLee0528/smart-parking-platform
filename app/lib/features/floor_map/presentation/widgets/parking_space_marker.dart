@@ -2,26 +2,29 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../occupancy/domain/occupancy_state.dart';
 import '../../../occupancy/presentation/widgets/occupancy_state_badge.dart';
 import '../../domain/floor_map_snapshot.dart';
 
 class ParkingSpaceMarker extends StatelessWidget {
-  const ParkingSpaceMarker({super.key, required this.space, this.onTap});
+  const ParkingSpaceMarker({super.key, required this.space, this.onTap, this.unconfirmed = false});
 
   final FloorMapSpace space;
   final VoidCallback? onTap;
+  final bool unconfirmed;
 
   @override
   Widget build(BuildContext context) {
+    final state = unconfirmed ? OccupancyState.unknown : space.state;
     return Semantics(
-      label: '${space.number} ${space.state.label}',
+      label: '${space.number} ${state.label}',
       button: onTap != null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: FittedBox(
           fit: BoxFit.contain,
-          child: Icon(space.state.icon, color: space.state.color, size: 24),
+          child: Icon(state.icon, color: state.color, size: 24),
         ),
       ),
     );
@@ -29,10 +32,12 @@ class ParkingSpaceMarker extends StatelessWidget {
 }
 
 class ParkingSpaceOverlay extends StatelessWidget {
-  const ParkingSpaceOverlay({super.key, required this.spaces, this.onSpaceSelected});
+  const ParkingSpaceOverlay({super.key, required this.spaces, this.onSpaceSelected,
+    this.unconfirmedSpaceIds = const {}});
 
   final List<FloorMapSpace> spaces;
   final ValueChanged<FloorMapSpace>? onSpaceSelected;
+  final Set<String> unconfirmedSpaceIds;
 
   @override
   Widget build(BuildContext context) {
@@ -54,7 +59,7 @@ class ParkingSpaceOverlay extends StatelessWidget {
             clipBehavior: Clip.hardEdge,
             fit: StackFit.expand,
             children: [
-              CustomPaint(painter: _SpacePainter(visible)),
+              CustomPaint(painter: _SpacePainter(visible, unconfirmedSpaceIds)),
               for (final space in visible) _positionedMarker(space, size),
             ],
           ),
@@ -78,6 +83,7 @@ class ParkingSpaceOverlay extends StatelessWidget {
       child: ParkingSpaceMarker(
         key: ValueKey('parking-space-${space.id}'),
         space: space,
+        unconfirmed: unconfirmedSpaceIds.contains(space.id),
         onTap: onSpaceSelected == null ? null : () => onSpaceSelected?.call(space),
       ),
     );
@@ -90,15 +96,17 @@ Path _spacePath(FloorMapSpace space, Size size) => Path()..addPolygon([
 ], true);
 
 class _SpacePainter extends CustomPainter {
-  const _SpacePainter(this.spaces);
+  const _SpacePainter(this.spaces, this.unconfirmedSpaceIds);
 
   final List<FloorMapSpace> spaces;
+  final Set<String> unconfirmedSpaceIds;
 
   @override
   void paint(Canvas canvas, Size size) {
     for (final space in spaces) {
       final path = _spacePath(space, size);
-      final color = space.state.color;
+      final color = (unconfirmedSpaceIds.contains(space.id)
+          ? OccupancyState.unknown : space.state).color;
       canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.25));
       canvas.drawPath(path, Paint()
         ..color = color
@@ -109,5 +117,5 @@ class _SpacePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SpacePainter oldDelegate) =>
-      oldDelegate.spaces != spaces;
+      oldDelegate.spaces != spaces || oldDelegate.unconfirmedSpaceIds != unconfirmedSpaceIds;
 }
