@@ -11,9 +11,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Firebase.initializeApp();
-    runApp(
-      ProviderScope(child: SmartParkingApp(auth: FirebaseAuthentication())),
-    );
+    runApp(SmartParkingApp(auth: FirebaseAuthentication()));
   } catch (_) {
     runApp(
       const MaterialApp(
@@ -39,29 +37,37 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Smart Parking',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2563EB)),
-      ),
-      home: StreamBuilder<bool>(
-        stream: _authState,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return const Scaffold(
-              body: Center(child: Text('인증 상태를 확인하지 못했습니다. 앱을 다시 실행해 주세요.')),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          }
-          return snapshot.data!
+    return StreamBuilder<bool>(
+      stream: _authState,
+      builder: (context, snapshot) {
+        final session = snapshot.data == true && !snapshot.hasError
+            ? widget.auth.sessionId : null;
+        final authenticated = session != null;
+        final Widget home;
+        if (snapshot.hasError) {
+          home = const Scaffold(
+            body: Center(child: Text('인증 상태를 확인하지 못했습니다. 앱을 다시 실행해 주세요.')),
+          );
+        } else if (!snapshot.hasData) {
+          home = const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        } else {
+          home = authenticated
               ? _VerifiedHome(auth: widget.auth, verifyUser: widget.verifyUser)
               : LoginPage(auth: widget.auth);
-        },
-      ),
+        }
+        return ProviderScope(
+          key: ValueKey(session),
+          child: MaterialApp(
+            title: 'Smart Parking',
+            theme: ThemeData(
+              colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2563EB)),
+            ),
+            home: home,
+          ),
+        );
+      },
     );
   }
 }

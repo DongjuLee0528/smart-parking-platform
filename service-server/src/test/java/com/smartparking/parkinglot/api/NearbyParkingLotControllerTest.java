@@ -6,9 +6,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.smartparking.auth.application.AuthService;
 import com.smartparking.camera.domain.Camera;
 import com.smartparking.camera.infrastructure.CameraRepository;
+import com.smartparking.global.security.FirebaseAuthenticationFilter;
 import com.smartparking.global.security.FirebaseTokenVerifier;
+import com.smartparking.global.security.JsonAuthenticationEntryPoint;
 import com.smartparking.global.security.Role;
 import com.smartparking.parkinglot.domain.OperationStatus;
 import com.smartparking.parkinglot.domain.ParkingLot;
@@ -25,6 +28,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -35,8 +41,19 @@ import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest(classes = SmartParkingServiceApplication.class)
 @ActiveProfiles("test")
+@Import(NearbyParkingLotControllerTest.AuthenticationTestConfig.class)
 @Transactional
 class NearbyParkingLotControllerTest {
+    @TestConfiguration
+    static class AuthenticationTestConfig {
+        @Bean
+        FirebaseAuthenticationFilter firebaseAuthenticationFilter(
+            FirebaseTokenVerifier verifier, AuthService authService,
+            JsonAuthenticationEntryPoint entryPoint
+        ) {
+            return new FirebaseAuthenticationFilter(verifier, authService, entryPoint);
+        }
+    }
     @MockitoBean FirebaseTokenVerifier verifier;
     @Autowired WebApplicationContext context;
     @Autowired UserRepository users;
@@ -99,6 +116,43 @@ class NearbyParkingLotControllerTest {
                 .andExpect(jsonPath("$.traceId").isString())
                 .andExpect(jsonPath("$.details").isMap());
         }
+    }
+
+    @Test
+    void keywordSearchMatchesNameAndAddressWithStablePagingAndOptionalDistance() throws Exception {
+        var alpha = lot("Alpha garage", 37.501, true);
+        var beta = lot("Beta garage", 37.5005, true);
+        lot("Alpha inactive", 37.5001, false);
+
+        mvc.perform(get("/api/v1/parking-lots/search").param("keyword", "ALPHA")
+                .header("Authorization", "Bearer viewer-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.items[0].id").value(alpha.getId().toString()))
+            .andExpect(jsonPath("$.data.items[0].distanceMeters").isEmpty());
+        mvc.perform(get("/api/v1/parking-lots/search").param("keyword", "Address").param("size", "1")
+                .header("Authorization", "Bearer viewer-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.items[0].id").value(alpha.getId().toString()));
+        mvc.perform(get("/api/v1/parking-lots/search").param("keyword", "Address")
+                .param("lat", "37.5").param("lng", "127").param("size", "1")
+                .header("Authorization", "Bearer viewer-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[0].id").value(beta.getId().toString()))
+            .andExpect(jsonPath("$.data.items[0].distanceMeters").isNumber());
+        mvc.perform(get("/api/v1/parking-lots/search").param("keyword", "missing")
+                .header("Authorization", "Bearer viewer-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get("/api/v1/parking-lots/search").param("keyword", " "))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/parking-lots/search").param("keyword", " ")
+                .header("Authorization", "Bearer viewer-token"))
+            .andExpect(status().isUnprocessableEntity());
+        mvc.perform(get("/api/v1/parking-lots/search").param("keyword", "Address").param("lat", "37.5")
+                .header("Authorization", "Bearer viewer-token"))
+            .andExpect(status().isUnprocessableEntity());
     }
 
     private ParkingLot lot(String name, double latitude, boolean active) {

@@ -11,18 +11,27 @@ class _Device implements LocationDeviceDataSource {
   bool enabled = true;
   Object? failure;
   int reads = 0;
+  int permissionChecks = 0;
+  int serviceChecks = 0;
+  CurrentLocation position = const CurrentLocation(latitude: 37.5, longitude: 127.0);
 
   @override
-  Future<LocationPermission> checkPermission() async => permission;
+  Future<LocationPermission> checkPermission() async {
+    permissionChecks++;
+    return permission;
+  }
 
   @override
-  Future<bool> isServiceEnabled() async => enabled;
+  Future<bool> isServiceEnabled() async {
+    serviceChecks++;
+    return enabled;
+  }
 
   @override
   Future<CurrentLocation> getCurrentLocation() async {
     reads++;
     if (failure case final error?) throw error;
-    return const CurrentLocation(latitude: 37.5, longitude: 127.0);
+    return position;
   }
 }
 
@@ -59,6 +68,38 @@ void main() {
   test('reports a location timeout', () async {
     device.failure = TimeoutException('GPS timeout');
     await expectLater(controller.load(), throwsA(CurrentLocationFailure.timeout));
+  });
+
+  test('each successful refresh checks permission and service and returns the latest coordinates', () async {
+    await controller.load();
+    device.position = const CurrentLocation(latitude: 37.6, longitude: 127.1);
+    final refreshed = await controller.load();
+
+    expect(refreshed.latitude, 37.6);
+    expect(refreshed.longitude, 127.1);
+    expect(device.permissionChecks, 2);
+    expect(device.serviceChecks, 2);
+    expect(device.reads, 2);
+  });
+
+  test('refresh checks revoked permission and does not read again', () async {
+    await controller.load();
+    device.permission = LocationPermission.deniedForever;
+
+    await expectLater(controller.load(), throwsA(CurrentLocationFailure.permissionDenied));
+    expect(device.permissionChecks, 2);
+    expect(device.serviceChecks, 1);
+    expect(device.reads, 1);
+  });
+
+  test('refresh checks for disabled location service and does not read again', () async {
+    await controller.load();
+    device.enabled = false;
+
+    await expectLater(controller.load(), throwsA(CurrentLocationFailure.serviceDisabled));
+    expect(device.permissionChecks, 2);
+    expect(device.serviceChecks, 2);
+    expect(device.reads, 1);
   });
 
   test('reports a device error', () async {

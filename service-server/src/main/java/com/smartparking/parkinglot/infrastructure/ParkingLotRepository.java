@@ -13,6 +13,19 @@ public interface ParkingLotRepository extends JpaRepository<ParkingLot, UUID> {
         "COS(RADIANS(:lat)) * COS(RADIANS(p.latitude)) * " +
         "POWER(SIN(RADIANS(p.longitude - :lng) / 2), 2))))";
 
+    String KEYWORD_FILTER = "p.operation_status = 'ACTIVE' AND " +
+        "(LOCATE(LOWER(:keyword), LOWER(p.name)) > 0 OR LOCATE(LOWER(:keyword), LOWER(p.address)) > 0)";
+
+    @Query(value = "SELECT p.* FROM parking_lots p WHERE " + KEYWORD_FILTER + " ORDER BY p.name, p.id",
+        countQuery = "SELECT COUNT(*) FROM parking_lots p WHERE " + KEYWORD_FILTER, nativeQuery = true)
+    Page<ParkingLot> searchByName(@Param("keyword") String keyword, Pageable pageable);
+
+    @Query(value = "SELECT p.* FROM parking_lots p WHERE " + KEYWORD_FILTER +
+        " ORDER BY " + DISTANCE_METERS + ", p.id",
+        countQuery = "SELECT COUNT(*) FROM parking_lots p WHERE " + KEYWORD_FILTER, nativeQuery = true)
+    Page<ParkingLot> searchByDistance(@Param("keyword") String keyword, @Param("lat") double lat,
+                                     @Param("lng") double lng, Pageable pageable);
+
     Page<ParkingLot> findByOperationStatus(OperationStatus status, Pageable pageable);
     Optional<ParkingLot> findByIdAndOperationStatus(UUID id, OperationStatus status);
 

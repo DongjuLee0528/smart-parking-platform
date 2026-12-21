@@ -85,6 +85,25 @@ describe('floor map editor', () => {
     ]));
   });
 
+  it('requires a unique number in the zone and saves the selected space type', async () => {
+    vi.mocked(saveParkingSpaces).mockResolvedValue({ floorId: 'floor-id', version: 3, spaces: [existing] });
+    render(<FloorMapEditor floorId="floor-id" />);
+    await screen.findByRole('button', { name: '주차면 B-12' });
+    fireEvent.click(screen.getByRole('button', { name: '주차면 추가' }));
+    fireEvent.click(screen.getByRole('button', { name: '가운데 배치' }));
+    fireEvent.change(screen.getByLabelText('주차면 번호'), { target: { value: ' b-12 ' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('중복된 주차면 번호');
+    expect(screen.getByRole('button', { name: '변경 사항 저장' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('주차면 번호'), { target: { value: 'B-13' } });
+    fireEvent.click(screen.getByRole('button', { name: '전기차' }));
+    expect(screen.getByRole('button', { name: '전기차' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '변경 사항 저장' }));
+    await waitFor(() => expect(saveParkingSpaces).toHaveBeenCalled());
+    expect(vi.mocked(saveParkingSpaces).mock.calls[0][2][1]).toEqual(expect.objectContaining({
+      zoneId: 'zone-1', spaceNumber: 'B-13', type: 'ELECTRIC',
+    }));
+  });
+
   it('moves and rotates a selected space without removing its camera mapping', async () => {
     vi.mocked(saveParkingSpaces).mockResolvedValue({ floorId: 'floor-id', version: 3, spaces: [existing] });
     render(<FloorMapEditor floorId="floor-id" />);

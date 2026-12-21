@@ -78,7 +78,9 @@ export function FloorMapEditor({ floorId, onDirtyChange }: Props) {
 
   const drawing = map?.drawing;
   const current = selected === null ? null : spaces[selected] ?? null;
-  const invalid = spaces.some((space) => !space.spaceNumber.trim());
+  const numberKeys = spaces.map((space) => `${space.zoneId}:${space.spaceNumber.trim().toLowerCase()}`);
+  const duplicateNumber = new Set(numberKeys).size !== numberKeys.length;
+  const invalid = spaces.some((space) => !space.spaceNumber.trim()) || duplicateNumber;
 
   function report(text: string, failed = false) { setMessage(text); setError(failed); }
   function update(index: number, change: Partial<ParkingSpace>) {
@@ -184,6 +186,9 @@ export function FloorMapEditor({ floorId, onDirtyChange }: Props) {
     </div>
     {message && <p className={error ? 'map-message map-error' : 'map-message'}
       role={error ? 'alert' : 'status'}>{message}</p>}
+    {duplicateNumber && <p className="map-message map-error" role="alert">
+      같은 구역에 중복된 주차면 번호가 있습니다. 번호를 수정한 뒤 저장하세요.
+    </p>}
     <div className="map-toolbar">
       <strong>{map?.floorName ?? '층 도면'}</strong>
       <span>{drawing ? '도면 버전 ' + drawing.version : '등록된 도면 없음'}</span>

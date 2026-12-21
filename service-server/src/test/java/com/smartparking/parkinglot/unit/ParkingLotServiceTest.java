@@ -120,4 +120,26 @@ class ParkingLotServiceTest {
         assertThatThrownBy(() -> service.create(actor, duplicate)).isInstanceOf(ParkingLotException.class);
         verifyNoInteractions(repository, audits);
     }
+    @Test
+    void searchesByNameWithoutCoordinatesAndReportsUnknownDistance() {
+        var lot = lot();
+        when(repository.searchByName(eq("Manual"), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(lot)));
+        when(cameras.findReportingLotIds(anyList(), anyList())).thenReturn(List.of(id));
+        var response = service.search(new ParkingLotKeywordSearchRequest(" Manual ", null, null, 0, 20));
+        assertThat(response.items()).hasSize(1);
+        assertThat(response.items().get(0).distanceMeters()).isNull();
+        assertThat(response.items().get(0).realtimeAvailable()).isTrue();
+    }
+
+    @Test
+    void searchesByDistanceWithCoordinatesAndRejectsUnpairedCoordinates() {
+        when(repository.searchByDistance(eq("Manual"), eq(37.5), eq(127.0), any(Pageable.class)))
+            .thenReturn(new PageImpl<>(List.of(lot())));
+        when(cameras.findReportingLotIds(anyList(), anyList())).thenReturn(List.of());
+        var response = service.search(new ParkingLotKeywordSearchRequest("Manual", 37.5, 127.0, 0, 20));
+        assertThat(response.items().get(0).distanceMeters()).isZero();
+        assertThatThrownBy(() -> service.search(new ParkingLotKeywordSearchRequest("Manual", 37.5, null, 0, 20)))
+            .isInstanceOf(ParkingLotException.class);
+    }
+
 }
