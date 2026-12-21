@@ -3,6 +3,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FloorMapEditor } from '../../../src/features/floor-map-editor/components/FloorMapEditor';
 import { FloorMapEditorPage } from '../../../src/features/floor-map-editor/pages/FloorMapEditorPage';
+import { generateCandidates, getReferenceImageBlob, getReferenceImages }
+  from '../../../src/features/camera-management/api/cameraApi';
 import { getFloorCameras, getFloorDrawing, getFloorMap, getParkingSpaces, saveFloorDrawing, saveParkingSpaces }
   from '../../../src/features/floor-map-editor/api/floorMapApi';
 import type { FloorMap, ParkingSpace } from '../../../src/features/floor-map-editor/types/FloorMap';
@@ -14,6 +16,9 @@ vi.mock('../../../src/features/floor-map-editor/api/floorMapApi', () => ({
   getParkingSpaces: vi.fn(),
   saveParkingSpaces: vi.fn(),
   getFloorCameras: vi.fn(),
+}));
+vi.mock('../../../src/features/camera-management/api/cameraApi', () => ({
+  generateCandidates: vi.fn(), getReferenceImageBlob: vi.fn(), getReferenceImages: vi.fn(),
 }));
 
 const map: FloorMap = {
@@ -42,6 +47,7 @@ describe('floor map editor', () => {
       { id: 'camera-1', floorId: 'floor-id', name: 'Entry camera', status: 'ONLINE' },
       { id: 'camera-2', floorId: 'floor-id', name: 'Aisle camera', status: 'ONLINE' },
     ]);
+    vi.mocked(getReferenceImages).mockResolvedValue([]);
   });
 
   it('uploads a drawing with the current version', async () => {
@@ -128,6 +134,42 @@ describe('floor map editor', () => {
     }]);
   });
 
+  it('reviews generated lines and saves an adjusted camera polygon', async () => {
+    const reference = { id: 'reference-1', cameraId: 'camera-1', configVersion: 0,
+      width: 800, height: 400, capturedAt: '2026-12-09T00:00:00Z' };
+    vi.mocked(getReferenceImages).mockResolvedValue([reference]);
+    vi.mocked(getReferenceImageBlob).mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    vi.mocked(generateCandidates).mockResolvedValue({ cameraId: 'camera-1',
+      referenceImageId: 'reference-1', width: 800, height: 400,
+      candidates: [{ kind: 'LINE', points: [{ x: 0.1, y: 0.1 }, { x: 0.2, y: 0.2 }] }] });
+    vi.mocked(saveParkingSpaces).mockResolvedValue({ floorId: 'floor-id', version: 3, spaces: [existing] });
+    render(<FloorMapEditor floorId="floor-id" />);
+    fireEvent.pointerDown(await screen.findByRole('button', { name: '주차면 B-12' }),
+      { clientX: 200, clientY: 100, pointerId: 1 });
+    await waitFor(() => expect(getReferenceImageBlob).toHaveBeenCalledWith('camera-1', 'reference-1'));
+    const image = await screen.findByAltText('Entry camera 정지 화면');
+    Object.defineProperty(image, 'naturalWidth', { value: 800 });
+    Object.defineProperty(image, 'naturalHeight', { value: 400 });
+    fireEvent.load(image);
+    fireEvent.click(screen.getByRole('button', { name: '주차선 후보 보기' }));
+    await waitFor(() => expect(generateCandidates).toHaveBeenCalledWith('camera-1', 'reference-1'));
+    expect(await screen.findByText(/주차선 후보 1개/)).toBeInTheDocument();
+    expect(screen.getByLabelText('카메라 영역 지정').querySelector('.map-camera-candidate')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('button', { name: '카메라 영역 꼭짓점 1 수정' }),
+      { key: 'ArrowRight' });
+    const cameraCanvas = screen.getByLabelText('카메라 영역 지정');
+    Object.defineProperty(cameraCanvas, 'getBoundingClientRect', { value: () => ({
+      left: 0, top: 0, width: 200, height: 100,
+    }) });
+    fireEvent.pointerDown(screen.getByRole('button', { name: '카메라 영역 꼭짓점 1 수정' }),
+      { clientX: 22, clientY: 10, pointerId: 2 });
+    fireEvent.pointerUp(cameraCanvas, { clientX: 30, clientY: 10, pointerId: 2 });
+    fireEvent.click(screen.getByRole('button', { name: '변경 사항 저장' }));
+    await waitFor(() => expect(saveParkingSpaces).toHaveBeenCalled());
+    expect(vi.mocked(saveParkingSpaces).mock.calls[0][2][0].cameraMappings[0].imagePolygon[0].x)
+      .toBeCloseTo(0.15);
+  });
+
   it('shows and allows removal of a camera mapping no longer on the floor', async () => {
     vi.mocked(getFloorCameras).mockResolvedValue([]);
     render(<FloorMapEditor floorId="floor-id" />);
@@ -137,6 +179,21 @@ describe('floor map editor', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('기존 카메라가 이 층에 없습니다');
     fireEvent.click(screen.getByRole('button', { name: '이 카메라 연결 해제' }));
     expect(screen.getByRole('button', { name: '변경 사항 저장' })).toBeEnabled();
+  });
+
+  it('deactivates a reviewed parking space when its deletion is saved', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.mocked(saveParkingSpaces).mockResolvedValue({ floorId: 'floor-id', version: 3,
+      spaces: [{ ...existing, active: false }] });
+    render(<FloorMapEditor floorId="floor-id" />);
+    fireEvent.pointerDown(await screen.findByRole('button', { name: '주차면 B-12' }),
+      { clientX: 200, clientY: 100, pointerId: 1 });
+    fireEvent.click(screen.getByRole('button', { name: '주차면 삭제' }));
+    expect(screen.queryByRole('button', { name: '주차면 B-12' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '변경 사항 저장' }));
+    await waitFor(() => expect(saveParkingSpaces).toHaveBeenCalledWith('floor-id', 2,
+      [{ ...existing, active: false }]));
+    confirm.mockRestore();
   });
 
   it('keeps unsaved edits when the server rejects a stale version', async () => {
