@@ -39,3 +39,27 @@ class OccupancyStateBadge extends StatelessWidget {
     );
   }
 }
+
+class OccupancyStateLegend extends StatelessWidget {
+  const OccupancyStateLegend({super.key});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 16,
+    runSpacing: 8,
+    children: const [
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.crop_square, color: Color(0xFF1B5E20), size: 20),
+        SizedBox(width: 4), Text('초록 · 비어 있음'),
+      ]),
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.directions_car, color: Color(0xFFB71C1C), size: 20),
+        SizedBox(width: 4), Text('빨강 · 주차 중'),
+      ]),
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.warning_amber_rounded, color: Color(0xFF616161), size: 20),
+        SizedBox(width: 4), Text('회색 · 확인 불가'),
+      ]),
+    ],
+  );
+}
