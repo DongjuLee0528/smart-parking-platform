@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../floor_map/domain/floor_map_snapshot.dart';
 import '../../../floor_map/presentation/widgets/parking_space_marker.dart';
 import '../../../floor_map/presentation/widgets/parking_space_detail_sheet.dart';
+import '../../../floor_map/presentation/widgets/floor_map_freshness_status.dart';
 import '../../../occupancy/presentation/widgets/occupancy_state_badge.dart';
 import '../../../parking_lot_details/domain/parking_lot_detail.dart';
 import '../../application/floor_selection_controller.dart';
@@ -14,12 +17,14 @@ class FloorSelectionPage extends StatefulWidget {
     required this.floors,
     required this.initialFloorId,
     this.controller,
+    this.now,
   });
 
   final String parkingLotId;
   final List<ParkingLotFloor> floors;
   final String initialFloorId;
   final FloorSelectionController? controller;
+  final DateTime Function()? now;
 
   @override
   State<FloorSelectionPage> createState() => _FloorSelectionPageState();
@@ -37,6 +42,39 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
   bool _loading = false;
   String? _error;
   int _requestId = 0;
+  DateTime? _lastFetchedAt;
+  Timer? _freshnessTimer;
+
+  DateTime get _now => widget.now?.call() ?? DateTime.now();
+
+  @override
+  void dispose() {
+    _freshnessTimer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleFreshnessCheck() {
+    _freshnessTimer?.cancel();
+    final now = _now;
+    DateTime? next;
+    for (final space in _result?.snapshot.spaces ?? const <FloorMapSpace>[]) {
+      final boundary = space.observedAt?.add(floorObservationMaxAge);
+      if (space.active && boundary != null && boundary.isAfter(now) &&
+          (next == null || boundary.isBefore(next))) {
+        next = boundary;
+      }
+    }
+    if (next != null) {
+      _freshnessTimer = Timer(next.difference(now), () {
+        if (!mounted) return;
+        setState(() {});
+        _scheduleFreshnessCheck();
+      });
+    }
+  }
+
+  bool _isUnconfirmed(FloorMapSpace space, DateTime now) =>
+      _loading || _error != null || space.observedAt == null || space.isObservationStaleAt(now);
 
   @override
   void initState() {
@@ -44,13 +82,18 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
     if (_floors.isNotEmpty) _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool preserveResult = false}) async {
+    if (_loading && preserveResult) return;
     final requestId = ++_requestId;
     final floorId = _floorId;
     setState(() {
       _loading = true;
       _error = null;
-      _result = null;
+      if (!preserveResult) {
+        _result = null;
+        _lastFetchedAt = null;
+        _freshnessTimer?.cancel();
+      }
     });
     try {
       final result = await _controller.load(widget.parkingLotId, floorId);
@@ -59,8 +102,10 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
         _zones = result.snapshot.zones;
         if (!_zones.any((zone) => zone.id == _zoneId)) _zoneId = '';
         _result = result;
+        _lastFetchedAt = _now;
         _loading = false;
       });
+      _scheduleFreshnessCheck();
     } catch (_) {
       if (!mounted || requestId != _requestId) return;
       setState(() {
@@ -90,11 +135,15 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => ParkingSpaceDetailSheet(space: space),
+      builder: (_) => ParkingSpaceDetailSheet(
+        space: space,
+        unconfirmed: _isUnconfirmed(space, _now),
+      ),
     );
   }
 
-  Widget _drawing(FloorSelectionResult result, List<FloorMapSpace> spaces) {
+  Widget _drawing(FloorSelectionResult result, List<FloorMapSpace> spaces,
+      Set<String> unconfirmedSpaceIds) {
     final drawing = result.snapshot.drawing;
     final bytes = result.drawingBytes;
     if (drawing == null || bytes == null || drawing.width <= 0 || drawing.height <= 0) {
@@ -116,7 +165,11 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
             fit: StackFit.expand,
             children: [
               image,
-              ParkingSpaceOverlay(spaces: spaces, onSpaceSelected: _showSpaceDetails),
+              ParkingSpaceOverlay(
+                spaces: spaces,
+                onSpaceSelected: _showSpaceDetails,
+                unconfirmedSpaceIds: unconfirmedSpaceIds,
+              ),
             ],
           );
         },
@@ -139,6 +192,19 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
     final spaces = result?.snapshot.spaces.where(
       (space) => space.active && (_zoneId.isEmpty || space.zoneId == _zoneId),
     ).toList() ?? const <FloorMapSpace>[];
+    final now = _now;
+    final unconfirmedSpaceIds = {
+      for (final space in spaces)
+        if (_isUnconfirmed(space, now)) space.id,
+    };
+    DateTime? lastObservedAt;
+    for (final space in spaces) {
+      final observedAt = space.observedAt;
+      if (observedAt != null &&
+          (lastObservedAt == null || observedAt.isAfter(lastObservedAt))) {
+        lastObservedAt = observedAt;
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(title: Text('${floor.name} 주차면 도면')),
@@ -169,13 +235,29 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
           const SizedBox(height: 8),
           const OccupancyStateLegend(),
           const SizedBox(height: 16),
+          FloorMapFreshnessStatus(
+            loading: _loading,
+            failed: _error != null,
+            hasSnapshot: result != null,
+            lastFetchedAt: _lastFetchedAt,
+            lastObservedAt: lastObservedAt,
+            staleCount: spaces.where((space) => space.isObservationStaleAt(now)).length,
+            missingCount: spaces.where((space) => space.observedAt == null).length,
+          ),
           if (_loading) const LinearProgressIndicator(),
           if (_error != null) ...[
             Semantics(liveRegion: true, child: Text(_error!)),
-            TextButton(onPressed: _load, child: const Text('다시 시도')),
+            TextButton(
+              onPressed: () => _load(preserveResult: result != null),
+              child: const Text('다시 시도'),
+            ),
           ],
           if (result != null) ...[
-            _drawing(result, spaces),
+            TextButton(
+              onPressed: _loading ? null : () => _load(preserveResult: true),
+              child: const Text('주차면 상태 새로고침'),
+            ),
+            _drawing(result, spaces, unconfirmedSpaceIds),
             const SizedBox(height: 16),
             Text('조회된 주차면 ${spaces.length}개'),
             if (spaces.isEmpty) const Text('이 구역에 표시할 주차면이 없어요.'),
@@ -184,7 +266,14 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 title: Text(space.number),
-                subtitle: OccupancyStateBadge(state: space.state),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    OccupancyStateBadge(state: space.state),
+                    if (unconfirmedSpaceIds.contains(space.id))
+                      const Text('마지막 관측 정보 · 현재 상태 미확인'),
+                  ],
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _showSpaceDetails(space),
               ),
