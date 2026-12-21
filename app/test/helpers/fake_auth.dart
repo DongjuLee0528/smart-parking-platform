@@ -4,9 +4,15 @@ import 'package:smart_parking_app/shared/firebase/firebase_auth_boundary.dart';
 class FakeAuth implements FirebaseAuthBoundary {
   FakeAuth({this.signedIn = false});
   bool signedIn;
+  Object _session = Object();
+
+  @override
+  Object? get sessionId => signedIn ? _session : null;
   LoginProvider? provider;
   Object? signInError;
   bool refreshFails = false;
+  Completer<String?>? deferredRefresh;
+  Completer<void>? refreshStarted;
   int refreshes = 0;
   int signOuts = 0;
   String token = 'initial-token';
@@ -22,6 +28,7 @@ class FakeAuth implements FirebaseAuthBoundary {
   Future<void> signIn(LoginProvider provider) async {
     this.provider = provider;
     if (signInError != null) throw signInError!;
+    _session = Object();
     signedIn = true;
     changes.add(true);
   }
@@ -29,6 +36,7 @@ class FakeAuth implements FirebaseAuthBoundary {
   @override
   Future<void> signOut() async {
     signOuts++;
+    _session = Object();
     signedIn = false;
     changes.add(false);
   }
@@ -37,6 +45,8 @@ class FakeAuth implements FirebaseAuthBoundary {
   Future<String?> getIdToken({bool forceRefresh = false}) async {
     if (forceRefresh) {
       refreshes++;
+      refreshStarted?.complete();
+      if (deferredRefresh != null) return deferredRefresh!.future;
       if (refreshFails) throw StateError('Refresh failed');
       token = 'refreshed-token';
     }

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:smart_parking_app/features/nearby_parking_lots/domain/parking_lot_summary.dart';
+import 'package:smart_parking_app/features/parking_lot_details/presentation/parking_lot_detail_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_parking_app/main.dart';
 import 'package:smart_parking_app/shared/firebase/firebase_auth_boundary.dart';
@@ -29,6 +32,58 @@ void main() {
     await tester.tap(find.text('로그아웃'));
     await tester.pumpAndSettle();
     expect(find.text('Google로 계속하기'), findsOneWidget);
+  });
+
+  testWidgets('sign-out disposes the protected detail route and its data', (tester) async {
+    final auth = FakeAuth(signedIn: true);
+    addTearDown(auth.changes.close);
+    await tester.pumpWidget(SmartParkingApp(auth: auth, verifyUser: () async {}));
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('Nearby parking lots'))).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const ParkingLotDetailPage(
+        summary: ParkingLotSummary(
+          id: 'lot', name: 'Protected lot', address: 'Private result',
+          latitude: 37.5, longitude: 127, distanceMeters: 120,
+          realtimeAvailable: true,
+        ),
+      )),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Protected lot'), findsOneWidget);
+    await auth.signOut();
+    await tester.pumpAndSettle();
+    expect(find.byType(ParkingLotDetailPage), findsNothing);
+    expect(find.text('Private result'), findsNothing);
+    expect(find.text('Google로 계속하기'), findsOneWidget);
+    expect(Navigator.of(tester.element(find.text('Google로 계속하기'))).canPop(), isFalse);
+  });
+
+  testWidgets('direct authenticated session change discards old routes and verifies the new account', (tester) async {
+    final auth = FakeAuth(signedIn: true);
+    var verifications = 0;
+    addTearDown(auth.changes.close);
+    await tester.pumpWidget(SmartParkingApp(auth: auth, verifyUser: () async {
+      verifications++;
+    }));
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('Nearby parking lots'))).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const ParkingLotDetailPage(
+        summary: ParkingLotSummary(
+          id: 'old-lot', name: 'Old account result', address: 'Old address',
+          latitude: 37.5, longitude: 127, distanceMeters: 120,
+          realtimeAvailable: true,
+        ),
+      )),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Old account result'), findsOneWidget);
+
+    await auth.signIn(LoginProvider.apple);
+    await tester.pumpAndSettle();
+    expect(find.byType(ParkingLotDetailPage), findsNothing);
+    expect(find.text('Old account result'), findsNothing);
+    expect(find.text('Nearby parking lots'), findsOneWidget);
+    expect(verifications, 2);
   });
 
   testWidgets('Apple sign-in reports a disabled account', (tester) async {

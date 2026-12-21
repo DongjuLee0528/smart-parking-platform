@@ -19,11 +19,15 @@ class CurrentLocationController {
 
   final LocationDeviceDataSource device;
 
+  Future<bool> hasPermission() async {
+    final permission = await device.checkPermission();
+    return permission == LocationPermission.whileInUse ||
+        permission == LocationPermission.always;
+  }
+
   Future<CurrentLocation> load() async {
     try {
-      final permission = await device.checkPermission();
-      if (permission != LocationPermission.whileInUse &&
-          permission != LocationPermission.always) {
+      if (!await hasPermission()) {
         throw CurrentLocationFailure.permissionDenied;
       }
       if (!await device.isServiceEnabled()) {
