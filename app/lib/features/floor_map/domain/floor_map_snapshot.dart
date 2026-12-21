@@ -1,3 +1,5 @@
+import '../../occupancy/domain/occupancy_state.dart';
+
 class FloorMapSnapshot {
   const FloorMapSnapshot({
     required this.floorId,
@@ -41,6 +43,14 @@ class FloorMapZone {
   final String name;
 }
 
+enum ParkingSpaceType {
+  general,
+  disabled,
+  electric,
+  compact,
+  unknown,
+}
+
 class FloorMapSpace {
   const FloorMapSpace({
     required this.id,
@@ -48,11 +58,24 @@ class FloorMapSpace {
     required this.number,
     required this.active,
     required this.state,
+    this.mapPolygon = const [],
+    this.type = ParkingSpaceType.unknown,
+    this.observedAt,
   });
 
   final String id;
   final String zoneId;
   final String number;
   final bool active;
-  final String state;
+  final OccupancyState state;
+  final List<FloorMapPoint> mapPolygon;
+  final ParkingSpaceType type;
+  final DateTime? observedAt;
+}
+
+class FloorMapPoint {
+  const FloorMapPoint({required this.x, required this.y});
+
+  final double x;
+  final double y;
 }

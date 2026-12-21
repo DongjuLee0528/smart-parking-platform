@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../floor_map/domain/floor_map_snapshot.dart';
+import '../../../floor_map/presentation/widgets/parking_space_marker.dart';
+import '../../../floor_map/presentation/widgets/parking_space_detail_sheet.dart';
+import '../../../occupancy/presentation/widgets/occupancy_state_badge.dart';
 import '../../../parking_lot_details/domain/parking_lot_detail.dart';
 import '../../application/floor_selection_controller.dart';
 
@@ -83,19 +86,42 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
     _load();
   }
 
-  Widget _drawing(FloorSelectionResult result) {
+  void _showSpaceDetails(FloorMapSpace space) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ParkingSpaceDetailSheet(space: space),
+    );
+  }
+
+  Widget _drawing(FloorSelectionResult result, List<FloorMapSpace> spaces) {
     final drawing = result.snapshot.drawing;
     final bytes = result.drawingBytes;
-    if (drawing == null || bytes == null) {
+    if (drawing == null || bytes == null || drawing.width <= 0 || drawing.height <= 0) {
       return const Text('도면 정보 미확인');
     }
     if (drawing.mediaType != 'image/png' && drawing.mediaType != 'image/jpeg') {
       return const Text('이 도면 형식은 현재 미리보기를 지원하지 않아요.');
     }
-    return Image.memory(
-      bytes,
-      fit: BoxFit.contain,
-      errorBuilder: (_, _, _) => const Text('도면을 표시하지 못했어요.'),
+    return AspectRatio(
+      aspectRatio: drawing.width / drawing.height,
+      child: Image.memory(
+        bytes,
+        fit: BoxFit.fill,
+        frameBuilder: (context, image, frame, wasSynchronouslyLoaded) {
+          if (frame == null && !wasSynchronouslyLoaded) {
+            return const Center(child: Text('도면을 불러오는 중이에요.'));
+          }
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              image,
+              ParkingSpaceOverlay(spaces: spaces, onSpaceSelected: _showSpaceDetails),
+            ],
+          );
+        },
+        errorBuilder: (_, _, _) => const Center(child: Text('도면을 표시하지 못했어요.')),
+      ),
     );
   }
 
@@ -146,10 +172,19 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
             TextButton(onPressed: _load, child: const Text('다시 시도')),
           ],
           if (result != null) ...[
-            _drawing(result),
+            _drawing(result, spaces),
             const SizedBox(height: 16),
             Text('조회된 주차면 ${spaces.length}개'),
             if (spaces.isEmpty) const Text('이 구역에 표시할 주차면이 없어요.'),
+            for (final space in spaces)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(space.number),
+                subtitle: OccupancyStateBadge(state: space.state),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _showSpaceDetails(space),
+              ),
           ],
         ],
       ),

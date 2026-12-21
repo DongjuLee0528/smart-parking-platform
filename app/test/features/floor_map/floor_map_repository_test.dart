@@ -3,6 +3,9 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_parking_app/features/floor_map/data/floor_map_api.dart';
+import 'package:smart_parking_app/features/floor_map/data/models/floor_map_snapshot_model.dart';
+import 'package:smart_parking_app/features/floor_map/domain/floor_map_snapshot.dart';
+import 'package:smart_parking_app/features/occupancy/domain/occupancy_state.dart';
 import 'package:smart_parking_app/features/floor_selection/application/floor_selection_controller.dart';
 
 class _Adapter implements HttpClientAdapter {
@@ -32,7 +35,7 @@ class _Adapter implements HttpClientAdapter {
         ? '{"version":$drawingVersion,"url":"/api/v1/floors/floor-1/map/drawing","mediaType":"image/png","width":100,"height":120}'
         : 'null';
     return ResponseBody.fromString(
-      '{"data":{"floorId":"$floor","parkingLotId":"$lot","floorName":"B1","mapVersion":$mapVersion,"eventVersion":$eventJson,"drawing":$drawingJson,"zones":[{"id":"zone-1","name":"Zone A"}],"spaces":[{"id":"space-1","zoneId":"zone-1","spaceNumber":"A-01","active":true,"state":"EMPTY","type":"GENERAL","mapPolygon":[],"confidence":0.9,"observedAt":null}]}}',
+      '{"data":{"floorId":"$floor","parkingLotId":"$lot","floorName":"B1","mapVersion":$mapVersion,"eventVersion":$eventJson,"drawing":$drawingJson,"zones":[{"id":"zone-1","name":"Zone A"}],"spaces":[{"id":"space-1","zoneId":"zone-1","spaceNumber":"A-01","active":true,"state":"EMPTY","type":"GENERAL","mapPolygon":[{"x":0.1,"y":0.2},{"x":0.4,"y":0.2},{"x":0.4,"y":0.5}],"confidence":0.9,"observedAt":null}]}}',
       200,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
     );
@@ -67,8 +70,59 @@ void main() {
     expect(result.snapshot.mapVersion, 3);
     expect(result.snapshot.drawing!.width, 100);
     expect(result.snapshot.zones.single.id, 'zone-1');
-    expect(result.snapshot.spaces.single.state, 'EMPTY');
+    final space = result.snapshot.spaces.single;
+    expect(space.state, OccupancyState.empty);
+    expect(space.type, ParkingSpaceType.general);
+    expect(space.observedAt, isNull);
+    expect(space.mapPolygon.length, 3);
+    expect(space.mapPolygon.first.x, 0.1);
+    expect(space.mapPolygon.first.y, 0.2);
     expect(result.drawingBytes, [1, 2, 3]);
+  });
+
+  test('maps occupancy states and excludes invalid polygon coordinates', () {
+    final snapshot = FloorMapSnapshotModel.fromJson({
+      'floorId': 'floor-1', 'parkingLotId': 'lot-1', 'floorName': 'B1',
+      'mapVersion': 3, 'eventVersion': null, 'zones': [], 'spaces': [
+        for (final state in ['OCCUPIED', 'EMPTY', 'UNKNOWN', 'CAMERA_OFFLINE'])
+          {
+            'id': state, 'zoneId': 'zone', 'spaceNumber': state,
+            'active': true, 'state': state,
+            'mapPolygon': [
+              {'x': 0.1, 'y': 0.2}, {'x': 0.5, 'y': 0.2},
+              {'x': state == 'UNKNOWN' ? 1.1 : 0.5, 'y': 0.5},
+            ],
+          },
+      ],
+    });
+    expect(snapshot.spaces.map((space) => space.state), [
+      OccupancyState.occupied, OccupancyState.empty,
+      OccupancyState.unknown, OccupancyState.unknown,
+    ]);
+    expect(snapshot.spaces[0].mapPolygon.length, 3);
+    expect(snapshot.spaces[2].mapPolygon, isEmpty);
+  });
+
+  test('maps parking space types and nullable observation timestamps', () {
+    final snapshot = FloorMapSnapshotModel.fromJson({
+      'floorId': 'floor-1', 'parkingLotId': 'lot-1', 'floorName': 'B1',
+      'mapVersion': 3, 'eventVersion': null, 'zones': [],
+      'spaces': [
+        for (final type in ['GENERAL', 'DISABLED', 'ELECTRIC', 'COMPACT', 'OTHER'])
+          {
+            'id': type, 'zoneId': 'zone', 'spaceNumber': type,
+            'active': true, 'state': 'UNKNOWN', 'type': type,
+            'observedAt': type == 'GENERAL' ? '2026-12-20T10:15:30Z'
+                : type == 'OTHER' ? 'invalid' : null,
+          },
+      ],
+    });
+    expect(snapshot.spaces.map((space) => space.type), [
+      ParkingSpaceType.general, ParkingSpaceType.disabled,
+      ParkingSpaceType.electric, ParkingSpaceType.compact, ParkingSpaceType.unknown,
+    ]);
+    expect(snapshot.spaces.first.observedAt, DateTime.utc(2026, 12, 20, 10, 15, 30));
+    expect(snapshot.spaces.skip(1).every((space) => space.observedAt == null), isTrue);
   });
 
   test('accepts null event version when a floor has no events', () async {

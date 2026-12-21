@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_parking_app/features/floor_map/data/floor_map_api.dart';
 import 'package:smart_parking_app/features/floor_map/domain/floor_map_snapshot.dart';
+import 'package:smart_parking_app/features/floor_map/presentation/widgets/parking_space_detail_sheet.dart';
 import 'package:smart_parking_app/features/floor_selection/application/floor_selection_controller.dart';
 import 'package:smart_parking_app/features/floor_selection/presentation/pages/floor_selection_page.dart';
 import 'package:smart_parking_app/features/parking_lot_details/domain/parking_lot_detail.dart';
+import 'package:smart_parking_app/features/occupancy/domain/occupancy_state.dart';
 
 class _Api implements FloorMapApi {
   final ids = <String>[];
@@ -45,8 +47,8 @@ FloorMapSnapshot _snapshot(String floor, {bool drawing = true}) => FloorMapSnaps
     FloorMapZone(id: 'b', name: 'B구역'),
   ],
   spaces: const [
-    FloorMapSpace(id: '1', zoneId: 'a', number: 'A-01', active: true, state: 'EMPTY'),
-    FloorMapSpace(id: '2', zoneId: 'b', number: 'B-01', active: true, state: 'UNKNOWN'),
+    FloorMapSpace(id: '1', zoneId: 'a', number: 'A-01', active: true, state: OccupancyState.empty),
+    FloorMapSpace(id: '2', zoneId: 'b', number: 'B-01', active: true, state: OccupancyState.unknown),
   ],
 );
 
@@ -71,6 +73,8 @@ void main() {
     api.results[1].complete(_snapshot('f1'));
     await tester.pumpAndSettle();
     expect(find.text('조회된 주차면 2개'), findsOneWidget);
+    expect(find.text('빈 주차면'), findsOneWidget);
+    expect(find.text('상태 미확인 (판단 불가·카메라 장애)'), findsOneWidget);
     expect(api.drawings, ['f1']);
 
     _select(tester, 'zone-selection', 'a');
@@ -83,6 +87,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.drawings, ['f1', 'f1']);
     expect(find.text('조회된 주차면 1개'), findsOneWidget);
+    expect(find.text('빈 주차면'), findsOneWidget);
+    expect(find.text('상태 미확인 (판단 불가·카메라 장애)'), findsNothing);
 
     _select(tester, 'floor-selection', 'f2');
     await tester.pump();
@@ -112,6 +118,72 @@ void main() {
     expect(find.text('B2 주차면 도면'), findsOneWidget);
     expect(find.text('도면 정보 미확인'), findsOneWidget);
     expect(find.text('이 도면 형식은 현재 미리보기를 지원하지 않아요.'), findsNothing);
+  });
+
+  testWidgets('shows only active spaces and their states even without a drawing', (tester) async {
+    final api = _Api();
+    await _open(tester, api);
+    api.results[0].complete(const FloorMapSnapshot(
+      floorId: 'f1', parkingLotId: 'lot', floorName: 'B1',
+      mapVersion: 1, eventVersion: null, zones: [],
+      spaces: [
+        FloorMapSpace(id: 'occupied', zoneId: 'a', number: 'A-01',
+          active: true, state: OccupancyState.occupied),
+        FloorMapSpace(id: 'empty', zoneId: 'a', number: 'A-02',
+          active: true, state: OccupancyState.empty),
+        FloorMapSpace(id: 'unknown', zoneId: 'a', number: 'A-03',
+          active: true, state: OccupancyState.unknown),
+        FloorMapSpace(id: 'inactive', zoneId: 'a', number: 'A-04',
+          active: false, state: OccupancyState.unknown),
+      ],
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('도면 정보 미확인'), findsOneWidget);
+    expect(find.text('조회된 주차면 3개'), findsOneWidget);
+    expect(find.text('주차 중'), findsOneWidget);
+    expect(find.text('빈 주차면'), findsOneWidget);
+    expect(find.text('상태 미확인 (판단 불가·카메라 장애)'), findsOneWidget);
+    expect(find.text('A-04'), findsNothing);
+  });
+
+  testWidgets('opens details for the selected space and clears previous selection', (tester) async {
+    final api = _Api();
+    final observed = DateTime.utc(2026, 12, 20, 10, 15, 30);
+    await _open(tester, api);
+    api.results[0].complete(FloorMapSnapshot(
+      floorId: 'f1', parkingLotId: 'lot', floorName: 'B1',
+      mapVersion: 1, eventVersion: null, zones: const [],
+      spaces: [
+        FloorMapSpace(id: 'first', zoneId: 'a', number: 'A-01',
+          active: true, state: OccupancyState.occupied,
+          type: ParkingSpaceType.electric, observedAt: observed),
+        const FloorMapSpace(id: 'second', zoneId: 'a', number: 'A-02',
+          active: true, state: OccupancyState.unknown),
+      ],
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A-01'));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(ParkingSpaceDetailSheet);
+    Finder inSheet(String text) => find.descendant(of: sheet, matching: find.text(text));
+    expect(inSheet('주차면 상세'), findsOneWidget);
+    expect(inSheet('A-01'), findsOneWidget);
+    expect(inSheet('전기차'), findsOneWidget);
+    expect(inSheet('주차 중'), findsOneWidget);
+    final time = observed.toLocal().toIso8601String().substring(0, 19).replaceAll('T', ' ');
+    expect(inSheet(time), findsOneWidget);
+
+    await tester.tap(inSheet('닫기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A-02'));
+    await tester.pumpAndSettle();
+    expect(inSheet('A-02'), findsOneWidget);
+    expect(inSheet('유형 미확인'), findsOneWidget);
+    expect(inSheet('갱신 시각 미확인'), findsOneWidget);
+    expect(inSheet('상태 미확인 (판단 불가·카메라 장애)'), findsOneWidget);
+    expect(inSheet('A-01'), findsNothing);
+    expect(inSheet(time), findsNothing);
   });
 
   testWidgets('shows failure and retries the current floor', (tester) async {
