@@ -6,6 +6,7 @@ import '../../../floor_map/domain/floor_map_snapshot.dart';
 import '../../../floor_map/presentation/widgets/parking_space_marker.dart';
 import '../../../floor_map/presentation/widgets/parking_space_detail_sheet.dart';
 import '../../../floor_map/presentation/widgets/floor_map_freshness_status.dart';
+import '../../../occupancy/domain/occupancy_state.dart';
 import '../../../occupancy/presentation/widgets/occupancy_state_badge.dart';
 import '../../../parking_lot_details/domain/parking_lot_detail.dart';
 import '../../application/floor_selection_controller.dart';
@@ -269,7 +270,8 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    OccupancyStateBadge(state: space.state),
+                    OccupancyStateBadge(state: unconfirmedSpaceIds.contains(space.id)
+                        ? OccupancyState.unknown : space.state),
                     if (unconfirmedSpaceIds.contains(space.id))
                       const Text('마지막 관측 정보 · 현재 상태 미확인'),
                   ],
