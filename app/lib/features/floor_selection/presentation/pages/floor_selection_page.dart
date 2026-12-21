@@ -1,10 +1,158 @@
 import 'package:flutter/material.dart';
 
-class FloorSelectionPage extends StatelessWidget {
-  const FloorSelectionPage({super.key});
+import '../../../floor_map/domain/floor_map_snapshot.dart';
+import '../../../parking_lot_details/domain/parking_lot_detail.dart';
+import '../../application/floor_selection_controller.dart';
+
+class FloorSelectionPage extends StatefulWidget {
+  const FloorSelectionPage({
+    super.key,
+    required this.parkingLotId,
+    required this.floors,
+    required this.initialFloorId,
+    this.controller,
+  });
+
+  final String parkingLotId;
+  final List<ParkingLotFloor> floors;
+  final String initialFloorId;
+  final FloorSelectionController? controller;
+
+  @override
+  State<FloorSelectionPage> createState() => _FloorSelectionPageState();
+}
+
+class _FloorSelectionPageState extends State<FloorSelectionPage> {
+  late final _controller = widget.controller ?? FloorSelectionController();
+  late final _floors = [...widget.floors]
+    ..sort((first, second) => first.floorOrder.compareTo(second.floorOrder));
+  late String _floorId = _floors.any((floor) => floor.id == widget.initialFloorId)
+      ? widget.initialFloorId : _floors.first.id;
+  String _zoneId = '';
+  List<FloorMapZone> _zones = [];
+  FloorSelectionResult? _result;
+  bool _loading = false;
+  String? _error;
+  int _requestId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_floors.isNotEmpty) _load();
+  }
+
+  Future<void> _load() async {
+    final requestId = ++_requestId;
+    final floorId = _floorId;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _result = null;
+    });
+    try {
+      final result = await _controller.load(widget.parkingLotId, floorId);
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _zones = result.snapshot.zones;
+        if (!_zones.any((zone) => zone.id == _zoneId)) _zoneId = '';
+        _result = result;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _error = '도면 및 주차면 정보를 가져오지 못했어요.';
+        _loading = false;
+      });
+    }
+  }
+
+  void _selectFloor(String? floorId) {
+    if (floorId == null || floorId == _floorId) return;
+    setState(() {
+      _floorId = floorId;
+      _zoneId = '';
+      _zones = [];
+    });
+    _load();
+  }
+
+  void _selectZone(String? zoneId) {
+    if (zoneId == null || zoneId == _zoneId) return;
+    setState(() => _zoneId = zoneId);
+    _load();
+  }
+
+  Widget _drawing(FloorSelectionResult result) {
+    final drawing = result.snapshot.drawing;
+    final bytes = result.drawingBytes;
+    if (drawing == null || bytes == null) {
+      return const Text('도면 정보 미확인');
+    }
+    if (drawing.mediaType != 'image/png' && drawing.mediaType != 'image/jpeg') {
+      return const Text('이 도면 형식은 현재 미리보기를 지원하지 않아요.');
+    }
+    return Image.memory(
+      bytes,
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => const Text('도면을 표시하지 못했어요.'),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold();
+    if (_floors.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('주차면 도면')),
+        body: const Center(child: Text('선택할 층이 없어요.')),
+      );
+    }
+
+    final floor = _floors.firstWhere((item) => item.id == _floorId);
+    final result = _result;
+    final spaces = result?.snapshot.spaces.where(
+      (space) => space.active && (_zoneId.isEmpty || space.zoneId == _zoneId),
+    ).toList() ?? const <FloorMapSpace>[];
+
+    return Scaffold(
+      appBar: AppBar(title: Text('${floor.name} 주차면 도면')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          DropdownButton<String>(
+            key: const ValueKey('floor-selection'),
+            value: _floorId,
+            isExpanded: true,
+            items: [
+              for (final option in _floors)
+                DropdownMenuItem(value: option.id, child: Text(option.name)),
+            ],
+            onChanged: _selectFloor,
+          ),
+          DropdownButton<String>(
+            key: const ValueKey('zone-selection'),
+            value: _zoneId,
+            isExpanded: true,
+            items: [
+              const DropdownMenuItem(value: '', child: Text('전체 구역')),
+              for (final zone in _zones)
+                DropdownMenuItem(value: zone.id, child: Text(zone.name)),
+            ],
+            onChanged: _zones.isEmpty ? null : _selectZone,
+          ),
+          if (_loading) const LinearProgressIndicator(),
+          if (_error != null) ...[
+            Semantics(liveRegion: true, child: Text(_error!)),
+            TextButton(onPressed: _load, child: const Text('다시 시도')),
+          ],
+          if (result != null) ...[
+            _drawing(result),
+            const SizedBox(height: 16),
+            Text('조회된 주차면 ${spaces.length}개'),
+            if (spaces.isEmpty) const Text('이 구역에 표시할 주차면이 없어요.'),
+          ],
+        ],
+      ),
+    );
   }
 }

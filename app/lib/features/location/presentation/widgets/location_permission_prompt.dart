@@ -20,26 +20,83 @@ class LocationPermissionPrompt extends StatefulWidget {
   State<LocationPermissionPrompt> createState() => _LocationPermissionPromptState();
 }
 
-class _LocationPermissionPromptState extends State<LocationPermissionPrompt> {
+class _LocationPermissionPromptState extends State<LocationPermissionPrompt>
+    with WidgetsBindingObserver {
   bool _requesting = false;
   String? _feedback;
   bool _locating = false;
+  bool _openingSettings = false;
+  LocationPermission? _permission;
   CurrentLocation? _position;
   CurrentLocationFailure? _locationFailure;
+  bool _needsLocationRefresh = false;
+  int _locationRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkCachedPermission();
+  }
+
+  Future<void> _checkCachedPermission() async {
+    if (_position == null && !_locating) return;
+    _invalidateLocation(false);
+    final revision = _locationRevision;
+    bool permitted;
+    try {
+      permitted = await widget.currentLocation.hasPermission();
+    } catch (_) {
+      permitted = false;
+    }
+    if (mounted && revision == _locationRevision && !_requesting && !permitted) {
+      _invalidateLocation(true);
+    }
+  }
+
+  void _invalidateLocation(bool permissionDenied) {
+    if (!mounted) return;
+    if (!permissionDenied && _position == null &&
+        _locationFailure == CurrentLocationFailure.permissionDenied) {
+      return;
+    }
+    _locationRevision++;
+    setState(() {
+      _position = null;
+      _locating = false;
+      _permission = null;
+      _needsLocationRefresh = true;
+      _feedback = permissionDenied ? null : '현재 위치를 다시 확인해 주세요.';
+      _locationFailure = permissionDenied ? CurrentLocationFailure.permissionDenied : null;
+    });
+  }
 
   Future<void> _request() async {
     if (_requesting || _locating || _openingSettings) return;
     setState(() {
       _requesting = true;
+      _needsLocationRefresh = false;
       _feedback = null;
+      _permission = null;
       _position = null;
       _locationFailure = null;
     });
 
     String feedback;
     var granted = false;
+    LocationPermission? permission;
     try {
-      final permission = await widget.controller.request();
+      permission = await widget.controller.request();
       granted = permission == LocationPermission.whileInUse ||
           permission == LocationPermission.always;
       feedback = switch (permission) {
@@ -58,15 +115,49 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt> {
     setState(() {
       _requesting = false;
       _feedback = feedback;
+      _permission = permission;
     });
     if (granted) await _loadLocation();
   }
 
+  Future<void> _openSettings() async {
+    if (_openingSettings || _requesting || _locating) return;
+    setState(() => _openingSettings = true);
+    bool opened;
+    try {
+      opened = await widget.controller.openSettings();
+    } catch (_) {
+      opened = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _openingSettings = false;
+      if (!opened) {
+        _feedback = '앱 설정을 열지 못했어요. 기기 설정에서 위치 권한을 확인해 주세요.';
+      } else {
+        _feedback = '앱 설정에서 위치 권한을 허용한 뒤 다시 확인해 주세요.';
+      }
+    });
+  }
+
+  void _openSearch() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => NearbyParkingLotSearchPage(
+          location: _position,
+          currentLocation: widget.currentLocation,
+          onLocationInvalidated: _invalidateLocation,
+        ),
+      ),
+    );
+  }
+
   Future<void> _loadLocation() async {
-    if (_locating || _requesting) return;
+    if (_locating || _requesting || _openingSettings) return;
+    final revision = ++_locationRevision;
     setState(() {
       _locating = true;
-      _position = null;
+      _needsLocationRefresh = false;
       _locationFailure = null;
     });
 
@@ -77,7 +168,7 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt> {
     } on CurrentLocationFailure catch (error) {
       failure = error;
     }
-    if (!mounted) return;
+    if (!mounted || revision != _locationRevision) return;
     setState(() {
       _locating = false;
       _position = position;
@@ -94,20 +185,54 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt> {
 
   @override
   Widget build(BuildContext context) {
+    final denied = _permission == LocationPermission.denied ||
+        _permission == LocationPermission.deniedForever ||
+        _locationFailure == CurrentLocationFailure.permissionDenied;
+    final busy = _requesting || _locating || _openingSettings;
     return ExpansionTile(
       title: const Text('Nearby parking lots'),
       childrenPadding: const EdgeInsets.all(16),
       children: [
         const Text('현재 위치는 가까운 주차장을 찾는 데 사용해요.'),
         TextButton(
-          onPressed: _requesting || _locating ? null : _request,
-          child: const Text('위치 권한 요청'),
+          onPressed: busy ? null : _request,
+          child: Text(switch (_permission) {
+            LocationPermission.denied => '위치 권한 다시 요청',
+            LocationPermission.deniedForever => '위치 권한 다시 확인',
+            _ => '위치 권한 요청',
+          }),
         ),
         if (_feedback != null)
           Semantics(liveRegion: true, child: Text(_feedback!)),
+        if (denied || _needsLocationRefresh) ...[
+          if (_permission == LocationPermission.deniedForever)
+            TextButton(
+              onPressed: busy ? null : _openSettings,
+              child: const Text('앱 설정 열기'),
+            ),
+          TextButton(
+            onPressed: busy ? null : _openSearch,
+            child: const Text('주차장명·주소로 찾기'),
+          ),
+        ],
+        if (_needsLocationRefresh && !denied)
+          TextButton(
+            onPressed: busy ? null : _loadLocation,
+            child: const Text('현재 위치 다시 조회'),
+          ),
         if (_locating) const LinearProgressIndicator(),
-        if (_position != null)
-          Semantics(liveRegion: true, child: const Text('현재 위치를 확인했어요.')),
+        if (_position != null) ...[
+          if (!_locating)
+            Semantics(liveRegion: true, child: const Text('현재 위치를 확인했어요.')),
+          TextButton(
+            onPressed: busy ? null : _loadLocation,
+            child: const Text('현재 위치 다시 조회'),
+          ),
+          TextButton(
+            onPressed: busy ? null : _openSearch,
+            child: const Text('주변 주차장 찾기'),
+          ),
+        ],
         if (_locationFailure case final failure?) ...[
           Semantics(liveRegion: true, child: Text(_locationMessage(failure))),
           if (failure != CurrentLocationFailure.permissionDenied)

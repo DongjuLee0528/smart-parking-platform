@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:smart_parking_app/features/location/application/current_location_controller.dart';
@@ -26,6 +27,45 @@ class _FakeCurrentLocation extends CurrentLocationController {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('LocationPermissionController', () {
+    const channel = MethodChannel('flutter.baseflow.com/geolocator');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+
+    tearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      calls.clear();
+    });
+
+    test('requests permission when ordinary denial is returned', () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return LocationPermission.denied.index;
+      });
+      expect(await const LocationPermissionController().request(), LocationPermission.denied);
+      expect(calls, ['checkPermission', 'requestPermission']);
+    });
+
+    test('does not request again when permanent denial is known', () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return LocationPermission.deniedForever.index;
+      });
+      expect(await const LocationPermissionController().request(), LocationPermission.deniedForever);
+      expect(calls, ['checkPermission']);
+    });
+
+    test('returns whether the app settings could be opened', () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return false;
+      });
+      expect(await const LocationPermissionController().openSettings(), isFalse);
+      expect(calls, ['openAppSettings']);
+    });
+  });
   testWidgets('explains location use before explicitly requesting permission',
       (tester) async {
     final controller = _FakeController();

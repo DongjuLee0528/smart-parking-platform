@@ -139,6 +139,30 @@ public class ParkingLotService {
             reporting.contains(lot.getId()))).toList(), request.page(), request.size(), result.getTotalElements());
     }
 
+    public ParkingLotSearchResponse search(ParkingLotKeywordSearchRequest request) {
+        String keyword = request.keyword() == null ? "" : request.keyword().strip();
+        boolean hasCoordinates = request.lat() != null && request.lng() != null;
+        if (keyword.isEmpty() || keyword.length() > 200 || request.page() < 0 ||
+            request.size() < 1 || request.size() > 100 ||
+            (request.lat() == null) != (request.lng() == null) ||
+            (hasCoordinates && (!Double.isFinite(request.lat()) || request.lat() < -90 || request.lat() > 90 ||
+                !Double.isFinite(request.lng()) || request.lng() < -180 || request.lng() > 180))) {
+            throw new ParkingLotException(ErrorCode.VALIDATION_FAILED,
+                "Use keyword 1..200 characters, valid paired coordinates, page >= 0 and size 1..100");
+        }
+        var pageable = PageRequest.of(request.page(), request.size());
+        var result = hasCoordinates
+            ? repository.searchByDistance(keyword, request.lat(), request.lng(), pageable)
+            : repository.searchByName(keyword, pageable);
+        var lots = result.getContent();
+        Set<UUID> reporting = lots.isEmpty() ? Set.of() : Set.copyOf(cameras.findReportingLotIds(
+            lots.stream().map(ParkingLot::getId).toList(), List.of(CameraStatus.ONLINE, CameraStatus.DEGRADED)));
+        return new ParkingLotSearchResponse(lots.stream().map(lot -> new ParkingLotSearchResponse.Item(
+            lot.getId(), lot.getName(), lot.getAddress(), lot.getLatitude(), lot.getLongitude(),
+            hasCoordinates ? distanceMeters(request.lat(), request.lng(), lot.getLatitude(), lot.getLongitude()) : null,
+            reporting.contains(lot.getId()))).toList(), request.page(), request.size(), result.getTotalElements());
+    }
+
     private double distanceMeters(double lat, double lng, double targetLat, double targetLng) {
         double latitudeDifference = Math.toRadians(targetLat - lat);
         double longitudeDifference = Math.toRadians(targetLng - lng);

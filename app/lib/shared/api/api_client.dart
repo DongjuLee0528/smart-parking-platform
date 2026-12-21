@@ -18,6 +18,16 @@ Dio createApiClient(FirebaseAuthBoundary auth, {String? baseUrl}) {
       (options.uri.path == service.path ||
           options.uri.path.startsWith('${service.path}/'));
 
+  const sessionKey = 'authSession';
+  bool sameSession(RequestOptions options) =>
+      options.extra.containsKey(sessionKey) &&
+      identical(options.extra[sessionKey], auth.sessionId);
+
+  DioException changedSession(RequestOptions options) => DioException(
+    requestOptions: options,
+    error: 'The authentication session changed.',
+  );
+
   dio.interceptors.add(InterceptorsWrapper(
     onRequest: (options, handler) async {
       if (!isService(options)) {
@@ -27,7 +37,18 @@ Dio createApiClient(FirebaseAuthBoundary auth, {String? baseUrl}) {
         return;
       }
       try {
+        if (!options.extra.containsKey(sessionKey)) {
+          options.extra[sessionKey] = auth.sessionId;
+        }
+        if (!sameSession(options)) {
+          handler.reject(changedSession(options));
+          return;
+        }
         final token = await auth.getIdToken();
+        if (!sameSession(options)) {
+          handler.reject(changedSession(options));
+          return;
+        }
         options.headers.remove('Authorization');
         if (token != null && token.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $token';
@@ -37,9 +58,17 @@ Dio createApiClient(FirebaseAuthBoundary auth, {String? baseUrl}) {
         handler.reject(DioException(requestOptions: options, error: error));
       }
     },
+    onResponse: (response, handler) {
+      if (!sameSession(response.requestOptions)) {
+        handler.reject(changedSession(response.requestOptions));
+        return;
+      }
+      handler.next(response);
+    },
     onError: (error, handler) async {
       final options = error.requestOptions;
-      if (error.response?.statusCode != 401 || !isService(options)) {
+      if (error.response?.statusCode != 401 || !isService(options) ||
+          options.extra[sessionKey] == null || !sameSession(options)) {
         handler.next(error);
         return;
       }
@@ -52,13 +81,24 @@ Dio createApiClient(FirebaseAuthBoundary auth, {String? baseUrl}) {
         final token = await auth.getIdToken(forceRefresh: true);
         if (token == null || token.isEmpty) throw StateError('Session expired');
       } catch (_) {
-        try { await auth.signOut(); } catch (_) { /* Preserve the API error. */ }
+        if (sameSession(options)) {
+          try { await auth.signOut(); } catch (_) { /* Preserve the API error. */ }
+        }
         handler.next(error);
+        return;
+      }
+      if (!sameSession(options)) {
+        handler.next(changedSession(options));
         return;
       }
       options.extra['authRetried'] = true;
       try {
-        handler.resolve(await dio.fetch<dynamic>(options));
+        final response = await dio.fetch<dynamic>(options);
+        if (!sameSession(options)) {
+          handler.next(changedSession(options));
+          return;
+        }
+        handler.resolve(response);
       } on DioException catch (retryError) {
         handler.next(retryError);
       }
