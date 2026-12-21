@@ -140,6 +140,32 @@ class ParkingSpaceManagementIntegrationTest {
 
     @Test
     @Transactional
+    void savesSpaceTypeAndRejectsDuplicateNumberInZone() {
+        var lot = lots.saveAndFlush(new ParkingLot(new CreateParkingLotRequest("Typed lot", "Address", 37.5, 127.0,
+            "", "", List.of(new CreateParkingLotRequest.Floor("B1", -1, List.of("A"))))));
+        var floorId = lot.getFloors().get(0).getId();
+        var zoneId = lot.getFloors().get(0).getZones().get(0).getId();
+        var electric = new SaveParkingSpacesRequest.Item(null, zoneId, "A-01", ParkingSpaceType.ELECTRIC,
+            true, polygon(), List.of());
+        var duplicate = new SaveParkingSpacesRequest.Item(null, zoneId, " a-01 ", ParkingSpaceType.GENERAL,
+            true, polygon(), List.of());
+
+        var saved = service.save(UUID.randomUUID(), floorId,
+            new SaveParkingSpacesRequest(0L, List.of(electric)));
+        assertThat(saved.spaces()).singleElement().satisfies(space -> {
+            assertThat(space.spaceNumber()).isEqualTo("A-01");
+            assertThat(space.type()).isEqualTo(ParkingSpaceType.ELECTRIC);
+        });
+        var existing = new SaveParkingSpacesRequest.Item(saved.spaces().get(0).id(), zoneId,
+            "A-01", ParkingSpaceType.ELECTRIC, true, polygon(), List.of());
+        assertThatThrownBy(() -> service.save(UUID.randomUUID(), floorId,
+            new SaveParkingSpacesRequest(1L, List.of(existing, duplicate))))
+            .isInstanceOfSatisfying(ParkingSpaceException.class,
+                error -> assertThat(error.getCode()).isEqualTo(ErrorCode.VALIDATION_FAILED));
+    }
+
+    @Test
+    @Transactional
     void rejectsCameraOnAnotherFloor() {
         var first = lots.saveAndFlush(new ParkingLot(new CreateParkingLotRequest("First camera lot", "Address",
             37.5, 127.0, "", "", List.of(new CreateParkingLotRequest.Floor("B1", -1, List.of("A"))))));

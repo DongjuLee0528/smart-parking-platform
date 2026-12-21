@@ -11,6 +11,8 @@ import com.smartparking.camera.dto.response.CameraReferenceImagePage;
 import com.smartparking.camera.dto.response.CameraReferenceImageResponse;
 import com.smartparking.global.api.ApiResponse;
 import com.smartparking.global.security.CurrentUserPrincipal;
+import com.smartparking.installation.application.ParkingSpaceCandidateService;
+import com.smartparking.installation.dto.response.ParkingSpaceCandidateResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -25,10 +27,13 @@ import org.springframework.web.bind.annotation.*;
 public class AdminCameraController {
     private final CameraService service;
     private final CameraReferenceImageService referenceImages;
+    private final ParkingSpaceCandidateService candidateService;
 
-    public AdminCameraController(CameraService service, CameraReferenceImageService referenceImages) {
+    public AdminCameraController(CameraService service, CameraReferenceImageService referenceImages,
+                                 ParkingSpaceCandidateService candidateService) {
         this.service = service;
         this.referenceImages = referenceImages;
+        this.candidateService = candidateService;
     }
 
     @PostMapping
@@ -81,6 +86,13 @@ public class AdminCameraController {
             .header("X-Content-Type-Options", "nosniff")
             .header("Content-Security-Policy", "sandbox; default-src 'none'")
             .body(image.getContent());
+    }
+
+    @PostMapping("/{cameraId}/reference-images/{imageId}/candidates")
+    public ApiResponse<ParkingSpaceCandidateResponse> generateCandidates(
+        @PathVariable UUID cameraId, @PathVariable UUID imageId
+    ) {
+        return new ApiResponse<>(candidateService.generate(cameraId, imageId));
     }
 
     @GetMapping
