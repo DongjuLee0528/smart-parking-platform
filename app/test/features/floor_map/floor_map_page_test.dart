@@ -1,11 +1,44 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_parking_app/features/floor_map/domain/floor_map_snapshot.dart';
+import 'package:smart_parking_app/features/floor_map/presentation/widgets/parking_space_detail_sheet.dart';
 import 'package:smart_parking_app/features/floor_map/presentation/widgets/parking_space_marker.dart';
 import 'package:smart_parking_app/features/occupancy/domain/occupancy_state.dart';
 import 'package:smart_parking_app/features/occupancy/presentation/widgets/occupancy_state_badge.dart';
 
 void main() {
+  test('treats an observation as stale at the age boundary', () {
+    final now = DateTime.utc(2026, 12, 20, 10, 16);
+    final space = FloorMapSpace(id: 'car', zoneId: 'a', number: 'A-01',
+      active: true, state: OccupancyState.occupied,
+      observedAt: now.subtract(floorObservationMaxAge));
+    const missing = FloorMapSpace(id: 'missing', zoneId: 'a', number: 'A-02',
+      active: true, state: OccupancyState.unknown);
+
+    expect(space.isObservationStaleAt(now.subtract(const Duration(seconds: 1))), isFalse);
+    expect(space.isObservationStaleAt(now), isTrue);
+    expect(missing.isObservationStaleAt(now), isFalse);
+  });
+
+  testWidgets('marks an unconfirmed space as unknown on the map and in details', (tester) async {
+    const space = FloorMapSpace(id: 'car', zoneId: 'a', number: 'A-01',
+      active: true, state: OccupancyState.occupied, mapPolygon: [
+        FloorMapPoint(x: 0.1, y: 0.1), FloorMapPoint(x: 0.4, y: 0.1),
+        FloorMapPoint(x: 0.4, y: 0.4),
+      ]);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Column(children: [
+      SizedBox(width: 200, height: 100, child: ParkingSpaceOverlay(
+        spaces: [space], unconfirmedSpaceIds: {'car'},
+      )),
+      ParkingSpaceDetailSheet(space: space, unconfirmed: true),
+    ]))));
+
+    expect(tester.widget<Icon>(find.byIcon(Icons.warning_amber_rounded).first).color,
+      const Color(0xFF616161));
+    expect(find.text('마지막 관측 정보 · 현재 상태 미확인'), findsOneWidget);
+    expect(find.text('상태 미확인 (판단 불가·카메라 장애)'), findsOneWidget);
+  });
+
   testWidgets('uses the required colors, icons, and readable labels', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(
       body: Column(children: [
