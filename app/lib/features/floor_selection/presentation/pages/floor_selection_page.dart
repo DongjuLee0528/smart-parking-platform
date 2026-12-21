@@ -166,6 +166,9 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
             ],
             onChanged: _zones.isEmpty ? null : _selectZone,
           ),
+          const SizedBox(height: 8),
+          const OccupancyStateLegend(),
+          const SizedBox(height: 16),
           if (_loading) const LinearProgressIndicator(),
           if (_error != null) ...[
             Semantics(liveRegion: true, child: Text(_error!)),
