@@ -36,6 +36,8 @@ const _floors = [
   ParkingLotFloor(id: 'f2', name: 'B2', floorOrder: -2),
 ];
 
+final _testNow = DateTime.utc(2026, 12, 20, 10, 16);
+
 FloorMapSnapshot _snapshot(String floor, {bool drawing = true}) => FloorMapSnapshot(
   floorId: floor, parkingLotId: 'lot', floorName: floor == 'f1' ? 'B1' : 'B2',
   mapVersion: 1, eventVersion: '0',
@@ -46,9 +48,11 @@ FloorMapSnapshot _snapshot(String floor, {bool drawing = true}) => FloorMapSnaps
     FloorMapZone(id: 'a', name: 'A구역'),
     FloorMapZone(id: 'b', name: 'B구역'),
   ],
-  spaces: const [
-    FloorMapSpace(id: '1', zoneId: 'a', number: 'A-01', active: true, state: OccupancyState.empty),
-    FloorMapSpace(id: '2', zoneId: 'b', number: 'B-01', active: true, state: OccupancyState.unknown),
+  spaces: [
+    FloorMapSpace(id: '1', zoneId: 'a', number: 'A-01', active: true,
+      state: OccupancyState.empty, observedAt: _testNow.subtract(const Duration(minutes: 1))),
+    const FloorMapSpace(id: '2', zoneId: 'b', number: 'B-01', active: true,
+      state: OccupancyState.unknown),
   ],
 );
 
@@ -56,6 +60,7 @@ Future<void> _open(WidgetTester tester, _Api api) => tester.pumpWidget(MaterialA
   home: FloorSelectionPage(
     parkingLotId: 'lot', floors: _floors, initialFloorId: 'f1',
     controller: FloorSelectionController(api: api),
+    now: () => _testNow,
   ),
 ));
 
@@ -123,17 +128,17 @@ void main() {
   testWidgets('shows only active spaces and their states even without a drawing', (tester) async {
     final api = _Api();
     await _open(tester, api);
-    api.results[0].complete(const FloorMapSnapshot(
+    api.results[0].complete(FloorMapSnapshot(
       floorId: 'f1', parkingLotId: 'lot', floorName: 'B1',
       mapVersion: 1, eventVersion: null, zones: [],
       spaces: [
         FloorMapSpace(id: 'occupied', zoneId: 'a', number: 'A-01',
-          active: true, state: OccupancyState.occupied),
+          active: true, state: OccupancyState.occupied, observedAt: _testNow),
         FloorMapSpace(id: 'empty', zoneId: 'a', number: 'A-02',
-          active: true, state: OccupancyState.empty),
-        FloorMapSpace(id: 'unknown', zoneId: 'a', number: 'A-03',
+          active: true, state: OccupancyState.empty, observedAt: _testNow),
+        const FloorMapSpace(id: 'unknown', zoneId: 'a', number: 'A-03',
           active: true, state: OccupancyState.unknown),
-        FloorMapSpace(id: 'inactive', zoneId: 'a', number: 'A-04',
+        const FloorMapSpace(id: 'inactive', zoneId: 'a', number: 'A-04',
           active: false, state: OccupancyState.unknown),
       ],
     ));
