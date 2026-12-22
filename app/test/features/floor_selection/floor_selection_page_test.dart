@@ -56,11 +56,11 @@ FloorMapSnapshot _snapshot(String floor, {bool drawing = true}) => FloorMapSnaps
   ],
 );
 
-Future<void> _open(WidgetTester tester, _Api api) => tester.pumpWidget(MaterialApp(
+Future<void> _open(WidgetTester tester, _Api api, {DateTime Function()? now}) => tester.pumpWidget(MaterialApp(
   home: FloorSelectionPage(
     parkingLotId: 'lot', floors: _floors, initialFloorId: 'f1',
     controller: FloorSelectionController(api: api),
-    now: () => _testNow,
+    now: now ?? () => _testNow,
   ),
 ));
 
