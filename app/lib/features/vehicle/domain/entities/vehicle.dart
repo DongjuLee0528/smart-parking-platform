@@ -18,6 +18,22 @@ class Vehicle {
   final DateTime updatedAt;
 }
 
+class VehiclePage {
+  const VehiclePage({
+    required this.items,
+    required this.page,
+    required this.size,
+    required this.totalElements,
+  });
+
+  final List<Vehicle> items;
+  final int page;
+  final int size;
+  final int totalElements;
+
+  bool get hasMore => (page + 1) * size < totalElements;
+}
+
 class VehicleRegistration {
   const VehicleRegistration._({
     required this.plateNumber,
