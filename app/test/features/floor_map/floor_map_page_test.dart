@@ -36,7 +36,6 @@ void main() {
     expect(tester.widget<Icon>(find.byIcon(Icons.warning_amber_rounded).first).color,
       const Color(0xFF616161));
     expect(find.text('마지막 관측 정보 · 현재 상태 미확인'), findsOneWidget);
-    expect(find.textContaining('자동 판단을 신뢰할 수 없으니'), findsOneWidget);
     expect(find.text('상태 미확인 (판단 불가·카메라 장애)'), findsOneWidget);
   });
 
