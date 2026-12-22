@@ -36,7 +36,39 @@ void main() {
     expect(tester.widget<Icon>(find.byIcon(Icons.warning_amber_rounded).first).color,
       const Color(0xFF616161));
     expect(find.text('마지막 관측 정보 · 현재 상태 미확인'), findsOneWidget);
+    expect(find.textContaining('자동 판단을 신뢰할 수 없으니'), findsOneWidget);
     expect(find.text('상태 미확인 (판단 불가·카메라 장애)'), findsOneWidget);
+  });
+
+  testWidgets('warns according to the selected space and observation confidence', (tester) async {
+    Future<void> showSpace(OccupancyState state, {bool unconfirmed = false}) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+        ParkingSpaceDetailSheet(
+          space: FloorMapSpace(id: 'car', zoneId: 'a', number: 'A-01',
+            active: true, state: state),
+          unconfirmed: unconfirmed,
+        ),
+      )));
+    }
+
+    final emptyWarning = find.textContaining('실제 주차한 주차면이 맞는지 다시 확인');
+    final unknownWarning = find.textContaining('자동 판단을 신뢰할 수 없으니');
+
+    await showSpace(OccupancyState.empty);
+    expect(emptyWarning, findsOneWidget);
+    expect(unknownWarning, findsNothing);
+
+    await showSpace(OccupancyState.unknown);
+    expect(emptyWarning, findsNothing);
+    expect(unknownWarning, findsOneWidget);
+
+    await showSpace(OccupancyState.empty, unconfirmed: true);
+    expect(emptyWarning, findsNothing);
+    expect(unknownWarning, findsOneWidget);
+
+    await showSpace(OccupancyState.occupied);
+    expect(emptyWarning, findsNothing);
+    expect(unknownWarning, findsNothing);
   });
 
   testWidgets('uses the required colors, icons, and readable labels', (tester) async {

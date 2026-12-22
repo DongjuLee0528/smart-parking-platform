@@ -28,6 +28,12 @@ class ParkingSpaceDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final state = unconfirmed ? OccupancyState.unknown : space.state;
+    final warning = switch (state) {
+      OccupancyState.empty => '빈 주차면으로 확인됐어요. 실제 주차한 주차면이 맞는지 다시 확인해 주세요.',
+      OccupancyState.unknown => '주차면 상태를 확인할 수 없어요. 자동 판단을 신뢰할 수 없으니 실제 주차면을 직접 확인해 주세요.',
+      OccupancyState.occupied => null,
+    };
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
@@ -44,8 +50,15 @@ class ParkingSpaceDetailSheet extends StatelessWidget {
             Text(_typeLabel),
             const SizedBox(height: 16),
             const Text('현재 상태'),
-            OccupancyStateBadge(state: unconfirmed ? OccupancyState.unknown : space.state),
+            OccupancyStateBadge(state: state),
             if (unconfirmed) const Text('마지막 관측 정보 · 현재 상태 미확인'),
+            if (warning != null) ...[
+              const SizedBox(height: 8),
+              Semantics(
+                liveRegion: true,
+                child: Text(warning),
+              ),
+            ],
             const SizedBox(height: 16),
             const Text('마지막 갱신 시각'),
             Text(_observedAtLabel),
