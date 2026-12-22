@@ -21,6 +21,7 @@ import com.smartparking.parkingspace.domain.ParkingSpace;
 import com.smartparking.parkingspace.domain.ParkingSpaceType;
 import com.smartparking.parkingspace.infrastructure.ParkingSpaceRepository;
 import com.smartparking.service.SmartParkingServiceApplication;
+import com.smartparking.service.config.FirebaseAuthenticationTestConfig;
 import com.smartparking.user.domain.User;
 import com.smartparking.user.domain.UserStatus;
 import com.smartparking.user.infrastructure.UserRepository;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -39,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest(classes = SmartParkingServiceApplication.class)
+@Import(FirebaseAuthenticationTestConfig.class)
 @ActiveProfiles("test")
 @Transactional
 class OccupancyControllerTest {
