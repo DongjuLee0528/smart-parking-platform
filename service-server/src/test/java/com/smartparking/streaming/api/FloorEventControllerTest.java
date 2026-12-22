@@ -32,6 +32,7 @@ import com.smartparking.parkingspace.infrastructure.ParkingSpaceRepository;
 import com.smartparking.parkingzone.application.ParkingZoneService;
 import com.smartparking.parkingzone.dto.request.SaveParkingZoneRequest;
 import com.smartparking.service.SmartParkingServiceApplication;
+import com.smartparking.service.config.FirebaseAuthenticationTestConfig;
 import com.smartparking.user.domain.User;
 import com.smartparking.user.domain.UserStatus;
 import com.smartparking.user.infrastructure.UserRepository;
@@ -45,6 +46,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -54,6 +56,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest(classes = SmartParkingServiceApplication.class)
+@Import(FirebaseAuthenticationTestConfig.class)
 @ActiveProfiles("test")
 class FloorEventControllerTest {
     private static final Instant FIRST = Instant.parse("2026-10-01T00:00:00Z");
