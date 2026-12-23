@@ -9,23 +9,32 @@ import '../../../floor_map/presentation/widgets/floor_map_freshness_status.dart'
 import '../../../occupancy/domain/occupancy_state.dart';
 import '../../../occupancy/presentation/widgets/occupancy_state_badge.dart';
 import '../../../parking_lot_details/domain/parking_lot_detail.dart';
+import '../../../saved_parking_location/data/saved_parking_location_api.dart';
+import '../../../saved_parking_location/presentation/saved_parking_location_page.dart';
+import '../../../vehicle/domain/repositories/vehicle_repository.dart';
 import '../../application/floor_selection_controller.dart';
 
 class FloorSelectionPage extends StatefulWidget {
   const FloorSelectionPage({
     super.key,
     required this.parkingLotId,
+    this.parkingLotName,
     required this.floors,
     required this.initialFloorId,
     this.controller,
     this.now,
+    this.savedLocationApi,
+    this.vehicleRepository,
   });
 
   final String parkingLotId;
+  final String? parkingLotName;
   final List<ParkingLotFloor> floors;
   final String initialFloorId;
   final FloorSelectionController? controller;
   final DateTime Function()? now;
+  final SavedParkingLocationApi? savedLocationApi;
+  final VehicleRepository? vehicleRepository;
 
   @override
   State<FloorSelectionPage> createState() => _FloorSelectionPageState();
@@ -45,6 +54,7 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
   int _requestId = 0;
   DateTime? _lastFetchedAt;
   Timer? _freshnessTimer;
+  bool _openingSave = false;
 
   DateTime get _now => widget.now?.call() ?? DateTime.now();
 
@@ -139,8 +149,36 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
       builder: (_) => ParkingSpaceDetailSheet(
         space: space,
         unconfirmed: _isUnconfirmed(space, _now),
+        onSave: () => _openSave(space),
+        now: () => _now,
       ),
     );
+  }
+
+  Future<void> _openSave(FloorMapSpace space) async {
+    if (_openingSave) return;
+    _openingSave = true;
+    final floor = _floors.firstWhere((item) => item.id == _floorId);
+    final zoneName = _zones.where((zone) => zone.id == space.zoneId)
+        .firstOrNull?.name ?? '구역 미확인';
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => SavedParkingLocationPage(
+          parkingLotId: widget.parkingLotId,
+          parkingLotName: widget.parkingLotName,
+          floorId: floor.id,
+          floorName: floor.name,
+          zoneId: space.zoneId,
+          zoneName: zoneName,
+          parkingSpaceId: space.id,
+          spaceNumber: space.number,
+          api: widget.savedLocationApi,
+          vehicleRepository: widget.vehicleRepository,
+        ),
+      ));
+    } finally {
+      _openingSave = false;
+    }
   }
 
   Widget _drawing(FloorSelectionResult result, List<FloorMapSpace> spaces,
