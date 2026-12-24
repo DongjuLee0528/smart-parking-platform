@@ -135,6 +135,66 @@ class OccupancyControllerTest {
     }
 
     @Test
+    void countsAvailableSpacesByTypeUsingCurrentCameraAndSpaceStatus() throws Exception {
+        var lot = lots.saveAndFlush(new ParkingLot(new CreateParkingLotRequest("Typed Lot", "Address",
+            37.5, 127.0, "", "", List.of(
+                new CreateParkingLotRequest.Floor("B1", -1, List.of("A")),
+                new CreateParkingLotRequest.Floor("B2", -2, List.of("B"))))));
+        lot.activate();
+        lots.saveAndFlush(lot);
+        var floor = lot.getFloors().stream().filter(item -> item.getName().equals("B1")).findFirst().orElseThrow();
+        var zone = floor.getZones().get(0);
+        var otherZone = lot.getFloors().stream().filter(item -> item.getName().equals("B2"))
+            .findFirst().orElseThrow().getZones().get(0);
+        var observedAt = Instant.parse("2026-10-01T00:00:00Z");
+        var online = cameras.saveAndFlush(new Camera(zone, "Online", "ONLINE_STREAM_REF"));
+        var degraded = cameras.saveAndFlush(new Camera(zone, "Degraded", "DEGRADED_STREAM_REF"));
+        var offline = cameras.saveAndFlush(new Camera(zone, "Offline", "OFFLINE_STREAM_REF"));
+        cameras.updateObservedStatus(online.getId(), online.getConfigVersion(), "ONLINE", observedAt);
+        cameras.updateObservedStatus(degraded.getId(), degraded.getConfigVersion(), "DEGRADED", observedAt);
+
+        for (var type : ParkingSpaceType.values()) {
+            var camera = type == ParkingSpaceType.ELECTRIC ? degraded : online;
+            var space = spaces.saveAndFlush(new ParkingSpace(zone, type.name(), type,
+                "[]", true, List.of()));
+            current.saveAndFlush(new OccupancyCurrent(space.getId(), OccupancyState.EMPTY, 0.9,
+                camera.getId(), observedAt));
+        }
+        var offlineSpace = spaces.saveAndFlush(new ParkingSpace(zone, "G-OFFLINE", ParkingSpaceType.GENERAL,
+            "[]", true, List.of()));
+        var inactiveSpace = spaces.saveAndFlush(new ParkingSpace(zone, "D-INACTIVE", ParkingSpaceType.DISABLED,
+            "[]", false, List.of()));
+        var occupiedSpace = spaces.saveAndFlush(new ParkingSpace(zone, "E-OCCUPIED", ParkingSpaceType.ELECTRIC,
+            "[]", true, List.of()));
+        var otherFloorSpace = spaces.saveAndFlush(new ParkingSpace(otherZone, "C-OTHER", ParkingSpaceType.COMPACT,
+            "[]", true, List.of()));
+        current.saveAndFlush(new OccupancyCurrent(offlineSpace.getId(), OccupancyState.EMPTY, 0.9,
+            offline.getId(), observedAt));
+        current.saveAndFlush(new OccupancyCurrent(inactiveSpace.getId(), OccupancyState.EMPTY, 0.9,
+            online.getId(), observedAt));
+        current.saveAndFlush(new OccupancyCurrent(occupiedSpace.getId(), OccupancyState.OCCUPIED, 0.9,
+            online.getId(), observedAt));
+        current.saveAndFlush(new OccupancyCurrent(otherFloorSpace.getId(), OccupancyState.EMPTY, 0.9,
+            online.getId(), observedAt));
+
+        var path = "/api/v1/floors/" + floor.getId() + "/occupancy/availability";
+        mvc.perform(get(path).header("Authorization", "Bearer viewer-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.availableSpaces").value(4))
+            .andExpect(jsonPath("$.data.availableByType.GENERAL").value(1))
+            .andExpect(jsonPath("$.data.availableByType.DISABLED").value(1))
+            .andExpect(jsonPath("$.data.availableByType.ELECTRIC").value(1))
+            .andExpect(jsonPath("$.data.availableByType.COMPACT").value(1));
+
+        cameras.updateObservedStatus(degraded.getId(), degraded.getConfigVersion(), "OFFLINE",
+            observedAt.plusSeconds(5));
+        mvc.perform(get(path).header("Authorization", "Bearer viewer-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.availableSpaces").value(3))
+            .andExpect(jsonPath("$.data.availableByType.ELECTRIC").value(0));
+    }
+
+    @Test
     void requiresAuthenticationAndRejectsUnknownOrMalformedFloor() throws Exception {
         var missing = "/api/v1/floors/" + UUID.randomUUID() + "/occupancy";
         mvc.perform(get(missing)).andExpect(status().isUnauthorized())
