@@ -14,11 +14,13 @@ import com.smartparking.occupancy.infrastructure.OccupancyHistoryRepository;
 import com.smartparking.parkingfloor.infrastructure.ParkingFloorRepository;
 import com.smartparking.parkinglot.domain.OperationStatus;
 import com.smartparking.parkingspace.domain.ParkingSpace;
+import com.smartparking.parkingspace.domain.ParkingSpaceType;
 import com.smartparking.parkingspace.infrastructure.ParkingSpaceRepository;
 import jakarta.persistence.EntityManager;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -73,7 +75,12 @@ public class OccupancyService {
     @Transactional(readOnly = true)
     public FloorAvailabilityResponse floorAvailability(UUID floorId, boolean admin) {
         requireVisibleFloor(floorId, admin);
-        return new FloorAvailabilityResponse(floorId, current.countAvailableByFloorId(floorId));
+        var summary = current.summarizeFloor(floorId).get(0);
+        return new FloorAvailabilityResponse(floorId, ((Number) summary[0]).longValue(), Map.of(
+            ParkingSpaceType.GENERAL, ((Number) summary[4]).longValue(),
+            ParkingSpaceType.DISABLED, ((Number) summary[5]).longValue(),
+            ParkingSpaceType.ELECTRIC, ((Number) summary[6]).longValue(),
+            ParkingSpaceType.COMPACT, ((Number) summary[7]).longValue()));
     }
 
     private void requireVisibleFloor(UUID floorId, boolean admin) {
