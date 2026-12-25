@@ -9,6 +9,7 @@ class FloorMapPage extends StatelessWidget {
   const FloorMapPage({
     super.key,
     this.parkingLotId,
+    this.parkingLotName,
     this.floorId,
     this.floorName,
     this.floors = const [],
@@ -16,6 +17,7 @@ class FloorMapPage extends StatelessWidget {
   });
 
   final String? parkingLotId;
+  final String? parkingLotName;
   final String? floorId;
   final String? floorName;
   final List<ParkingLotFloor> floors;
@@ -33,6 +35,7 @@ class FloorMapPage extends StatelessWidget {
     }
     return FloorSelectionPage(
       parkingLotId: lotId,
+      parkingLotName: parkingLotName,
       initialFloorId: selectedFloor,
       floors: floors.isEmpty
           ? [ParkingLotFloor(id: selectedFloor, name: floorName ?? '선택한 층', floorOrder: 0)]

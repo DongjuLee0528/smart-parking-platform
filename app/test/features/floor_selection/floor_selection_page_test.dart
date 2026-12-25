@@ -56,11 +56,11 @@ FloorMapSnapshot _snapshot(String floor, {bool drawing = true}) => FloorMapSnaps
   ],
 );
 
-Future<void> _open(WidgetTester tester, _Api api) => tester.pumpWidget(MaterialApp(
+Future<void> _open(WidgetTester tester, _Api api, {DateTime Function()? now}) => tester.pumpWidget(MaterialApp(
   home: FloorSelectionPage(
     parkingLotId: 'lot', floors: _floors, initialFloorId: 'f1',
     controller: FloorSelectionController(api: api),
-    now: () => _testNow,
+    now: now ?? () => _testNow,
   ),
 ));
 
@@ -189,6 +189,42 @@ void main() {
     expect(inSheet('상태 미확인 (판단 불가·카메라 장애)'), findsOneWidget);
     expect(inSheet('A-01'), findsNothing);
     expect(inSheet(time), findsNothing);
+  });
+
+  testWidgets('updates an open space warning when its observation expires', (tester) async {
+    final api = _Api();
+    var now = _testNow;
+    await _open(tester, api, now: () => now);
+    api.results[0].complete(FloorMapSnapshot(
+      floorId: 'f1', parkingLotId: 'lot', floorName: 'B1',
+      mapVersion: 1, eventVersion: null, zones: const [],
+      spaces: [
+        FloorMapSpace(id: 'empty', zoneId: 'a', number: 'A-01',
+          active: true, state: OccupancyState.empty,
+          observedAt: now.subtract(floorObservationMaxAge - const Duration(minutes: 1))),
+      ],
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A-01'));
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(ParkingSpaceDetailSheet);
+    final emptyWarning = find.descendant(of: sheet,
+      matching: find.textContaining('실제 주차한 주차면이 맞는지 다시 확인'));
+    final unknownWarning = find.descendant(of: sheet,
+      matching: find.textContaining('자동 판단을 신뢰할 수 없으니'));
+    expect(emptyWarning, findsOneWidget);
+    expect(unknownWarning, findsNothing);
+
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    expect(emptyWarning, findsNothing);
+    expect(unknownWarning, findsOneWidget);
+    expect(find.descendant(of: sheet, matching: find.text('마지막 관측 정보 · 현재 상태 미확인')),
+      findsOneWidget);
+    await tester.tap(find.descendant(of: sheet, matching: find.text('닫기')));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
   });
 
   testWidgets('shows failure and retries the current floor', (tester) async {

@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 
 import 'features/authentication/presentation/pages/login_page.dart';
 import 'features/location/presentation/widgets/location_permission_prompt.dart';
+import 'features/vehicle/presentation/pages/vehicle_management_page.dart';
 import 'shared/api/api_client.dart';
 import 'shared/firebase/firebase_auth_boundary.dart';
 
@@ -160,6 +161,7 @@ class HomePage extends StatelessWidget {
     'Parking-lot details',
     'Floor map',
     'Occupancy',
+    '차량 등록',
     'Saved parking location',
     'Notifications',
   ];
@@ -193,6 +195,14 @@ class HomePage extends StatelessWidget {
           final feature = features[index];
           if (feature == 'Nearby parking lots') {
             return const LocationPermissionPrompt();
+          }
+          if (feature == '차량 등록') {
+            return ListTile(
+              title: Text(feature),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(builder: (_) => const VehicleManagementPage()),
+              ),
+            );
           }
           return ListTile(title: Text(feature));
         },

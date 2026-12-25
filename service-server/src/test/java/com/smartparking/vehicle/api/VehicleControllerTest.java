@@ -17,6 +17,7 @@ import com.smartparking.global.security.FirebaseTokenVerificationException;
 import com.smartparking.global.security.FirebaseTokenVerifier;
 import com.smartparking.global.security.Role;
 import com.smartparking.service.SmartParkingServiceApplication;
+import com.smartparking.service.config.FirebaseAuthenticationTestConfig;
 import com.smartparking.user.domain.User;
 import com.smartparking.user.domain.UserStatus;
 import com.smartparking.user.infrastructure.UserRepository;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -35,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 @SpringBootTest(classes = SmartParkingServiceApplication.class)
+@Import(FirebaseAuthenticationTestConfig.class)
 @ActiveProfiles("test")
 @Transactional
 class VehicleControllerTest {

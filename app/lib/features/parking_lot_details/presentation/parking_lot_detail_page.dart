@@ -71,6 +71,7 @@ class ParkingLotDetailPage extends StatelessWidget {
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute<void>(builder: (_) => FloorMapPage(
                     parkingLotId: summary.id,
+                    parkingLotName: data.name,
                     floorId: floor.id,
                     floorName: floor.name,
                     floors: data.floors,
