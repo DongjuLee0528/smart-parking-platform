@@ -11,9 +11,11 @@ import com.smartparking.occupancy.domain.OccupancyState;
 import com.smartparking.occupancy.application.OccupancyChangedEvent;
 import com.smartparking.occupancy.dto.response.OccupancyStateResponse;
 import com.smartparking.parkingzone.infrastructure.ParkingZoneRepository;
+import com.smartparking.parkingfloor.infrastructure.ParkingFloorRepository;
 import com.smartparking.streaming.application.FloorEventStreamService;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -74,7 +76,9 @@ class FloorEventStreamServiceTest {
 
     private FloorEventStreamService service() {
         var zones = mock(ParkingZoneRepository.class);
+        var floors = mock(ParkingFloorRepository.class);
         when(zones.existsByIdAndFloorIdAndActiveTrueAndFloorActiveTrue(any(), any())).thenReturn(true);
-        return new FloorEventStreamService(zones);
+        when(floors.findParkingLotIdById(any())).thenReturn(Optional.of(UUID.randomUUID()));
+        return new FloorEventStreamService(zones, floors);
     }
 }
