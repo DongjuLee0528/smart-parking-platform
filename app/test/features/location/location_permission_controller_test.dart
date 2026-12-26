@@ -79,7 +79,7 @@ void main() {
     ));
     expect(controller.requests, 0);
 
-    await tester.tap(find.text('Nearby parking lots'));
+    await tester.tap(find.text('위치로 주변 주차장 찾기'));
     await tester.pumpAndSettle();
     expect(find.text('현재 위치는 가까운 주차장을 찾는 데 사용해요.'), findsOneWidget);
     expect(controller.requests, 0);
