@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../shared/api/api_error.dart';
+
 import '../../data/repositories/vehicle_repository_impl.dart';
 import '../../domain/entities/vehicle.dart';
 import '../../domain/repositories/vehicle_repository.dart';
@@ -63,9 +65,9 @@ class _VehicleManagementPageState extends State<VehicleManagementPage> {
         _page = result.page;
         _hasMore = result.hasMore;
       });
-    } catch (_) {
+    } catch (error) {
       if (mounted && requestId == _listRequestId) {
-        setState(() => _listError = '차량 목록을 불러오지 못했어요.');
+        setState(() => _listError = ApiError.message(error, '차량 목록을 불러오지 못했어요.'));
       }
     } finally {
       if (mounted && requestId == _listRequestId) {
@@ -151,6 +153,7 @@ class _VehicleManagementPageState extends State<VehicleManagementPage> {
               409 => '이미 등록된 차량번호입니다.',
               422 => '차량번호와 별칭을 확인해 주세요.',
               401 => '로그인 정보를 다시 확인해 주세요.',
+              403 => '접근 권한이 없어요.',
               _ => '차량 저장에 실패했어요. 연결을 확인하고 다시 시도해 주세요.',
             };
       setState(() {
@@ -216,7 +219,7 @@ class _VehicleManagementPageState extends State<VehicleManagementPage> {
             ? '차량 정보가 변경됐어요. 최신 차량을 다시 선택해 주세요.'
             : missingVehicle
                 ? '이미 삭제됐거나 접근할 수 없는 차량입니다. 목록을 다시 확인해 주세요.'
-                : '차량 삭제에 실패했어요. 다시 시도해 주세요.';
+                : ApiError.message(error, '차량 삭제에 실패했어요. 다시 시도해 주세요.');
       });
       if (conflict || missingVehicle) await _loadVehicles();
     } catch (_) {
