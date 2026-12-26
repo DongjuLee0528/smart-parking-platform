@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_parking_app/features/location/application/current_location_controller.dart';
@@ -229,5 +230,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('주차장 검색에 실패했어요. 연결을 확인하고 다시 시도해 주세요.'), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNotNull);
+  });
+
+  testWidgets('403 shows a permission error without replacing it with a network error', (tester) async {
+    final api = _Api();
+    await tester.pumpWidget(MaterialApp(home: NearbyParkingLotSearchPage(
+      controller: NearbyParkingLotSearchController(api: api),
+    )));
+    await tester.enterText(find.byType(TextField), 'parking');
+    await tester.tap(find.text('검색'));
+    await tester.pump();
+    final request = RequestOptions(path: '/parking-lots/search');
+    api.result.completeError(DioException(
+      requestOptions: request,
+      response: Response<dynamic>(requestOptions: request, statusCode: 403),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('접근 권한이 없어요.'), findsOneWidget);
+    expect(find.textContaining('연결을 확인하고'), findsNothing);
   });
 }

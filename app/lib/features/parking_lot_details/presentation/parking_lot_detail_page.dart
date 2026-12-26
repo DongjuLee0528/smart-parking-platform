@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/api/api_error.dart';
+
 import '../../floor_map/data/floor_map_api.dart';
 import '../../floor_map/presentation/floor_map_page.dart';
 import '../../nearby_parking_lots/domain/parking_lot_summary.dart';
@@ -118,9 +120,11 @@ class _ParkingLotDetailLoaderPageState extends State<ParkingLotDetailLoaderPage>
       final detail = await _api.load(widget.summary.id);
       if (!mounted) return;
       setState(() => _detail = detail);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _error = '주차장 상세 정보를 확인하지 못했어요. 다시 시도해 주세요.');
+      setState(() => _error = ApiError.message(
+        error, '주차장 상세 정보를 확인하지 못했어요. 다시 시도해 주세요.',
+      ));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
