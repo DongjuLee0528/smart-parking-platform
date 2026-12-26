@@ -59,7 +59,8 @@ fvm flutter test test/features/authentication test/widget_test.dart
 
 Use the shared `apiClient` for service requests. It obtains ID tokens from the
 Firebase SDK rather than storing tokens separately, retries a 401 once after
-forced refresh, and signs out if refresh fails or the retry is unauthorized.
+forced refresh, and signs out if no token is returned or the retry is unauthorized.
+A refresh exception preserves the session so the user can retry the request.
 A 403 is returned to the caller without ending the session. Requests to other
 origins/paths and automatic redirects are blocked to protect the bearer token.
 

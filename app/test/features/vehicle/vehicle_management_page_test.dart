@@ -60,10 +60,10 @@ void main() {
   testWidgets('authenticated home opens the vehicle registration form', (tester) async {
     final auth = FakeAuth(signedIn: true);
     addTearDown(auth.changes.close);
-    await tester.pumpWidget(SmartParkingApp(auth: auth, verifyUser: () async {}));
+    await tester.pumpWidget(SmartParkingApp(auth: auth, verifyUser: () async {},
+      loadActiveLocation: () async => null));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('차량 등록'));
-    await tester.tap(find.text('차량 등록'));
+    await tester.tap(find.text('내 차량'));
     await tester.pumpAndSettle();
     expect(find.byType(VehicleManagementPage), findsOneWidget);
     expect(find.byKey(const ValueKey('vehicle-plate')), findsOneWidget);

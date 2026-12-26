@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { browserSessionPersistence, onIdTokenChanged, setPersistence, signInWithEmailAndPassword,
+import { browserLocalPersistence, browserSessionPersistence, onIdTokenChanged, setPersistence, signInWithEmailAndPassword,
   signOut } from 'firebase/auth';
 import { getCurrentUser } from '../api/authApi';
 import { getFirebaseAuth } from '../api/firebaseAuth';
@@ -10,7 +10,7 @@ type AuthContextValue = {
   loading: boolean;
   error: string | null;
   configured: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, remember: boolean) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -68,10 +68,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { active = false; generation++; unsubscribe(); };
   }, [auth]);
 
-  async function login(email: string, password: string) {
+  async function login(email: string, password: string, remember: boolean) {
     if (!auth) throw new Error('Firebase configuration is missing');
     setError(null);
-    await setPersistence(auth, browserSessionPersistence);
+    await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
     await signInWithEmailAndPassword(auth, email, password);
   }
 

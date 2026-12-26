@@ -11,10 +11,14 @@ class LocationPermissionPrompt extends StatefulWidget {
     super.key,
     this.controller = const LocationPermissionController(),
     this.currentLocation = const CurrentLocationController(),
+    this.onLocationLoaded,
+    this.onLocationInvalidated,
   });
 
   final LocationPermissionController controller;
   final CurrentLocationController currentLocation;
+  final ValueChanged<CurrentLocation>? onLocationLoaded;
+  final VoidCallback? onLocationInvalidated;
 
   @override
   State<LocationPermissionPrompt> createState() => _LocationPermissionPromptState();
@@ -79,6 +83,7 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt>
       _feedback = permissionDenied ? null : '현재 위치를 다시 확인해 주세요.';
       _locationFailure = permissionDenied ? CurrentLocationFailure.permissionDenied : null;
     });
+    widget.onLocationInvalidated?.call();
   }
 
   Future<void> _request() async {
@@ -91,6 +96,7 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt>
       _position = null;
       _locationFailure = null;
     });
+    widget.onLocationInvalidated?.call();
 
     String feedback;
     var granted = false;
@@ -160,6 +166,7 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt>
       _needsLocationRefresh = false;
       _locationFailure = null;
     });
+    widget.onLocationInvalidated?.call();
 
     CurrentLocation? position;
     CurrentLocationFailure? failure;
@@ -174,6 +181,7 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt>
       _position = position;
       _locationFailure = failure;
     });
+    if (position != null) widget.onLocationLoaded?.call(position);
   }
 
   String _locationMessage(CurrentLocationFailure failure) => switch (failure) {
@@ -190,7 +198,7 @@ class _LocationPermissionPromptState extends State<LocationPermissionPrompt>
         _locationFailure == CurrentLocationFailure.permissionDenied;
     final busy = _requesting || _locating || _openingSettings;
     return ExpansionTile(
-      title: const Text('Nearby parking lots'),
+      title: const Text('위치로 주변 주차장 찾기'),
       childrenPadding: const EdgeInsets.all(16),
       children: [
         const Text('현재 위치는 가까운 주차장을 찾는 데 사용해요.'),

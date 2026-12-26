@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../shared/api/api_error.dart';
+
 import '../../vehicle/data/repositories/vehicle_repository_impl.dart';
 import '../../vehicle/domain/entities/vehicle.dart';
 import '../../vehicle/domain/repositories/vehicle_repository.dart';
@@ -81,8 +83,8 @@ class _SavedParkingLocationPageState extends State<SavedParkingLocationPage> {
         _page = result.page;
         _hasMore = result.hasMore;
       });
-    } catch (_) {
-      if (mounted) setState(() => _loadError = '차량 목록을 불러오지 못했어요.');
+    } catch (error) {
+      if (mounted) setState(() => _loadError = ApiError.message(error, '차량 목록을 불러오지 못했어요.'));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -154,9 +156,11 @@ class _SavedParkingLocationPageState extends State<SavedParkingLocationPage> {
         throw const FormatException('Saved parking location differs from selection');
       }
       setState(() => _saved = location);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _saveError = '저장 결과를 확인하지 못했어요. 위치와 차량을 다시 확인해 주세요.');
+        setState(() => _saveError = ApiError.message(
+          error, '저장 결과를 확인하지 못했어요. 위치와 차량을 다시 확인해 주세요.',
+        ));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
