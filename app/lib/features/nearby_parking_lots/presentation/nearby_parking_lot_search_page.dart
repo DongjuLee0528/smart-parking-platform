@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/api/api_error.dart';
+
 import '../../location/application/current_location_controller.dart';
 import '../../location/domain/current_location.dart';
 import '../application/nearby_parking_lot_search_controller.dart';
@@ -164,9 +166,11 @@ class _NearbyParkingLotSearchPageState extends State<NearbyParkingLotSearchPage>
         _searched = true;
         _items = appendResults ? [..._items, ...result.items] : result.items;
       });
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(() => _error = '주차장 검색에 실패했어요. 연결을 확인하고 다시 시도해 주세요.');
+        setState(() => _error = ApiError.message(
+          error, '주차장 검색에 실패했어요. 연결을 확인하고 다시 시도해 주세요.',
+        ));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
