@@ -19,7 +19,9 @@ import com.smartparking.occupancy.application.OccupancyService;
 import com.smartparking.occupancy.domain.OccupancyState;
 import com.smartparking.occupancy.dto.request.AiOccupancyResultRequest;
 import com.smartparking.parkingfloor.application.ParkingFloorService;
+import com.smartparking.parkingfloor.domain.ParkingFloor;
 import com.smartparking.parkingfloor.dto.request.SaveParkingFloorRequest;
+import com.smartparking.parkingfloor.infrastructure.ParkingFloorRepository;
 import com.smartparking.parkinglot.domain.ParkingLot;
 import com.smartparking.parkinglot.dto.request.CreateParkingLotRequest;
 import com.smartparking.parkinglot.infrastructure.ParkingLotRepository;
@@ -30,7 +32,9 @@ import com.smartparking.parkingspace.dto.NormalizedPoint;
 import com.smartparking.parkingspace.dto.request.SaveParkingSpacesRequest;
 import com.smartparking.parkingspace.infrastructure.ParkingSpaceRepository;
 import com.smartparking.parkingzone.application.ParkingZoneService;
+import com.smartparking.parkingzone.domain.ParkingZone;
 import com.smartparking.parkingzone.dto.request.SaveParkingZoneRequest;
+import com.smartparking.parkingzone.infrastructure.ParkingZoneRepository;
 import com.smartparking.service.SmartParkingServiceApplication;
 import com.smartparking.service.config.FirebaseAuthenticationTestConfig;
 import com.smartparking.user.domain.User;
@@ -64,6 +68,8 @@ class FloorEventControllerTest {
     @Autowired WebApplicationContext context;
     @Autowired UserRepository users;
     @Autowired ParkingLotRepository lots;
+    @Autowired ParkingFloorRepository floors;
+    @Autowired ParkingZoneRepository zones;
     @Autowired CameraRepository cameras;
     @Autowired ParkingSpaceRepository spaces;
     @Autowired OccupancyService occupancy;
@@ -237,8 +243,98 @@ class FloorEventControllerTest {
             .andExpect(status().isNotFound());
     }
 
+    @Test
+    void lotAndZoneSubscriptionsReceiveOnlyMatchingCommittedChangesAndReplayWithinTheirScope() throws Exception {
+        var first = fixture("Scope B1");
+        var otherLot = fixture("Other Lot B1");
+        var secondZone = zones.saveAndFlush(new ParkingZone(
+            zones.findById(first.zoneId()).orElseThrow().getFloor(), "B"));
+        var camera = cameras.saveAndFlush(new Camera(secondZone, "Camera B", "CAMERA_SCOPE_B"));
+        var space = spaces.saveAndFlush(new ParkingSpace(secondZone, "B-01", ParkingSpaceType.GENERAL,
+            "[]", true, List.of(new CameraSpaceMapping(camera.getId(), "[]", 1, 0))));
+        var second = new Fixture(first.lotId(), first.floorId(), secondZone.getId(), camera.getId(), space.getId());
+        var sameLotFloor = floors.saveAndFlush(new ParkingFloor(lots.findById(first.lotId()).orElseThrow(),
+            "Scope B2", -2));
+        var sameLotZone = zones.saveAndFlush(new ParkingZone(sameLotFloor, "C"));
+        var sameLotCamera = cameras.saveAndFlush(new Camera(sameLotZone, "Camera C", "CAMERA_SCOPE_C"));
+        var sameLotSpace = spaces.saveAndFlush(new ParkingSpace(sameLotZone, "C-01",
+            ParkingSpaceType.GENERAL, "[]", true,
+            List.of(new CameraSpaceMapping(sameLotCamera.getId(), "[]", 1, 0))));
+        var third = new Fixture(first.lotId(), sameLotFloor.getId(), sameLotZone.getId(),
+            sameLotCamera.getId(), sameLotSpace.getId());
+
+        var lotEvents = subscribe("/api/v1/parking-lots/" + first.lotId() + "/events", null);
+        var otherLotEvents = subscribe("/api/v1/parking-lots/" + otherLot.lotId() + "/events", null);
+        var firstZoneEvents = subscribe("/api/v1/zones/" + first.zoneId() + "/events", null);
+        var secondZoneEvents = subscribe("/api/v1/zones/" + second.zoneId() + "/events", null);
+        var floorEvents = subscribe(first.floorId(), null);
+        assertThat(lotEvents.getResponse().getContentAsString())
+            .contains("LOT_SNAPSHOT_REQUIRED", first.lotId().toString())
+            .doesNotContain("floorId");
+
+        transactions.executeWithoutResult(status -> {
+            occupancy.ingest(result(first, UUID.randomUUID(), FIRST, OccupancyState.OCCUPIED));
+            assertThat(new String(lotEvents.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8))
+                .doesNotContain("OCCUPANCY_CHANGED");
+        });
+        var firstZoneContent = firstZoneEvents.getResponse().getContentAsString();
+        assertThat(firstZoneContent).contains("OCCUPANCY_CHANGED", first.spaceId().toString());
+        assertThat(lotEvents.getResponse().getContentAsString()).contains(first.spaceId().toString());
+        assertThat(floorEvents.getResponse().getContentAsString()).contains(first.spaceId().toString());
+        assertThat(secondZoneEvents.getResponse().getContentAsString()).doesNotContain("OCCUPANCY_CHANGED");
+        assertThat(otherLotEvents.getResponse().getContentAsString()).doesNotContain("OCCUPANCY_CHANGED");
+        var cursor = firstZoneContent.lines().filter(line -> line.startsWith("id:"))
+            .findFirst().orElseThrow().substring(3);
+
+        occupancy.ingest(result(second, UUID.randomUUID(), FIRST, OccupancyState.EMPTY));
+        assertThat(lotEvents.getResponse().getContentAsString()).contains(second.spaceId().toString());
+        assertThat(secondZoneEvents.getResponse().getContentAsString()).contains(second.spaceId().toString());
+        assertThat(firstZoneEvents.getResponse().getContentAsString()).isEqualTo(firstZoneContent);
+        occupancy.ingest(result(third, UUID.randomUUID(), FIRST, OccupancyState.OCCUPIED));
+        assertThat(lotEvents.getResponse().getContentAsString()).contains(third.spaceId().toString());
+        assertThat(floorEvents.getResponse().getContentAsString()).doesNotContain(third.spaceId().toString());
+        assertThat(firstZoneEvents.getResponse().getContentAsString()).isEqualTo(firstZoneContent);
+        assertThat(subscribe("/api/v1/parking-lots/" + first.lotId() + "/events", cursor)
+            .getResponse().getContentAsString()).contains(second.spaceId().toString(), third.spaceId().toString())
+            .doesNotContain("FLOOR_SNAPSHOT_REQUIRED");
+        assertThat(subscribe("/api/v1/zones/" + first.zoneId() + "/events", cursor)
+            .getResponse().getContentAsString()).isEmpty();
+        assertThat(subscribe("/api/v1/zones/" + second.zoneId() + "/events", cursor)
+            .getResponse().getContentAsString()).contains("FLOOR_SNAPSHOT_REQUIRED")
+            .doesNotContain("OCCUPANCY_CHANGED");
+        assertThat(subscribe("/api/v1/parking-lots/" + otherLot.lotId() + "/events", cursor)
+            .getResponse().getContentAsString()).contains("LOT_SNAPSHOT_REQUIRED", otherLot.lotId().toString())
+            .doesNotContain("OCCUPANCY_CHANGED");
+    }
+
+    @Test
+    void lotAndZoneSubscriptionsEnforceAuthenticationAndActiveScope() throws Exception {
+        var fixture = fixture("Scope Security B1");
+        for (var path : List.of("/api/v1/parking-lots/" + fixture.lotId() + "/events",
+            "/api/v1/zones/" + fixture.zoneId() + "/events")) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTH_TOKEN_INVALID"));
+            mvc.perform(get(path).header("Authorization", "Bearer invalid"))
+                .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(get("/api/v1/parking-lots/" + UUID.randomUUID() + "/events")
+            .header("Authorization", "Bearer viewer-token")).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("PARKING_LOT_NOT_FOUND"));
+        mvc.perform(get("/api/v1/zones/" + UUID.randomUUID() + "/events")
+            .header("Authorization", "Bearer viewer-token")).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("PARKING_ZONE_NOT_FOUND"));
+        zoneManagement.update(actorId, fixture.zoneId(), new SaveParkingZoneRequest("A", 0L, false));
+        mvc.perform(get("/api/v1/zones/" + fixture.zoneId() + "/events")
+            .header("Authorization", "Bearer viewer-token")).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("PARKING_ZONE_NOT_FOUND"));
+    }
+
     private MvcResult subscribe(UUID floorId, String lastEventId) throws Exception {
-        var request = get("/api/v1/floors/" + floorId + "/events")
+        return subscribe("/api/v1/floors/" + floorId + "/events", lastEventId);
+    }
+
+    private MvcResult subscribe(String path, String lastEventId) throws Exception {
+        var request = get(path)
             .header("Authorization", "Bearer viewer-token");
         if (lastEventId != null) {
             request.header("Last-Event-ID", lastEventId);
@@ -256,7 +352,8 @@ class FloorEventControllerTest {
         var camera = cameras.saveAndFlush(new Camera(zone, "Camera", "CAMERA_" + floorName));
         var space = spaces.saveAndFlush(new ParkingSpace(zone, "A-01", ParkingSpaceType.GENERAL,
             "[]", true, List.of(new CameraSpaceMapping(camera.getId(), "[]", 1, 0))));
-        return new Fixture(lot.getFloors().get(0).getId(), camera.getId(), space.getId());
+        return new Fixture(lot.getId(), lot.getFloors().get(0).getId(), zone.getId(),
+            camera.getId(), space.getId());
     }
 
     private AiOccupancyResultRequest result(Fixture fixture, UUID eventId, Instant capturedAt,
@@ -267,5 +364,5 @@ class FloorEventControllerTest {
             List.of(new AiOccupancyResultRequest.Space(fixture.spaceId(), state, 0.9, null)));
     }
 
-    private record Fixture(UUID floorId, UUID cameraId, UUID spaceId) {}
+    private record Fixture(UUID lotId, UUID floorId, UUID zoneId, UUID cameraId, UUID spaceId) {}
 }
