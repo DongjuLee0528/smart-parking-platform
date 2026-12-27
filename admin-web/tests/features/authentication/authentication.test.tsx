@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { browserSessionPersistence, setPersistence, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { browserLocalPersistence, browserSessionPersistence, setPersistence,
+  signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { AxiosError } from 'axios';
 import { AdminLoginPage } from '../../../src/features/authentication/pages/AdminLoginPage';
 import { RequireAdmin } from '../../../src/features/authentication/components/RequireAdmin';
@@ -20,6 +21,7 @@ vi.mock('../../../src/features/authentication/api/firebaseAuth', () => ({
 }));
 vi.mock('../../../src/features/authentication/api/authApi', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('firebase/auth', () => ({
+  browserLocalPersistence: {},
   browserSessionPersistence: {},
   onIdTokenChanged: vi.fn((_auth, listener) => { state.listener = listener; return () => { state.listener = null; }; }),
   setPersistence: vi.fn(async () => {}),
@@ -49,10 +51,21 @@ describe('administrator authentication', () => {
     renderAdmin();
     await authChanged(null);
     expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.com' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'admin@example.com' } });
+    fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'password' } });
+    fireEvent.click(screen.getByRole('button', { name: '관리자 로그인' }));
     await waitFor(() => expect(setPersistence).toHaveBeenCalledWith(state.auth, browserSessionPersistence));
+    expect(signInWithEmailAndPassword).toHaveBeenCalledWith(state.auth, 'admin@example.com', 'password');
+  });
+
+  it('keeps the administrator signed in when the checkbox is selected', async () => {
+    renderAdmin();
+    await authChanged(null);
+    fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'admin@example.com' } });
+    fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'password' } });
+    fireEvent.click(screen.getByLabelText('로그인 상태 유지'));
+    fireEvent.click(screen.getByRole('button', { name: '관리자 로그인' }));
+    await waitFor(() => expect(setPersistence).toHaveBeenCalledWith(state.auth, browserLocalPersistence));
     expect(signInWithEmailAndPassword).toHaveBeenCalledWith(state.auth, 'admin@example.com', 'password');
   });
 
@@ -134,7 +147,7 @@ describe('administrator authentication', () => {
     await authChanged(state.auth.currentUser);
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '관리자 로그인' })).toBeInTheDocument();
   });
 
   it('gets a fresh Firebase ID token for each API request', async () => {
