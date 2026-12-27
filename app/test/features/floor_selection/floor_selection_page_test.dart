@@ -69,6 +69,20 @@ void _select(WidgetTester tester, String key, String value) {
 }
 
 void main() {
+  testWidgets('shows an empty state when no floors are available', (tester) async {
+    final api = _Api();
+    await tester.pumpWidget(MaterialApp(
+      home: FloorSelectionPage(
+        parkingLotId: 'lot', floors: const [], initialFloorId: 'f1',
+        controller: FloorSelectionController(api: api),
+      ),
+    ));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('선택할 층이 없어요.'), findsOneWidget);
+    expect(api.ids, isEmpty);
+  });
+
   testWidgets('loads selected floor and reloads snapshot and drawing for zone and floor changes', (tester) async {
     final api = _Api();
     await _open(tester, api);

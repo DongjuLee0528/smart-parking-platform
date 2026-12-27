@@ -79,12 +79,19 @@ Dio createApiClient(FirebaseAuthBoundary auth, {String? baseUrl}) {
       }
       try {
         final token = await auth.getIdToken(forceRefresh: true);
-        if (token == null || token.isEmpty) throw StateError('Session expired');
-      } catch (_) {
-        if (sameSession(options)) {
-          try { await auth.signOut(); } catch (_) { /* Preserve the API error. */ }
+        if (!sameSession(options)) {
+          handler.next(changedSession(options));
+          return;
         }
-        handler.next(error);
+        if (token == null || token.isEmpty) {
+          try { await auth.signOut(); } catch (_) { /* Preserve the API error. */ }
+          handler.next(error);
+          return;
+        }
+      } catch (refreshError) {
+        handler.next(sameSession(options)
+            ? DioException(requestOptions: options, error: refreshError)
+            : changedSession(options));
         return;
       }
       if (!sameSession(options)) {

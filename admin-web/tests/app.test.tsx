@@ -6,7 +6,7 @@ describe('App', () => {
   it('requires Firebase configuration before sign-in', async () => {
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Smart Parking Admin' })).toBeInTheDocument();
-    expect(screen.getByText('Firebase web configuration is missing.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '관리자 로그인' })).toBeInTheDocument();
+    expect(screen.getByText('Firebase 웹 설정이 없습니다.')).toBeInTheDocument();
   });
 });

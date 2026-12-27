@@ -50,10 +50,18 @@ class FirebaseAuthentication implements FirebaseAuthBoundary {
     const serverClientId =
         String.fromEnvironment('GOOGLE_SIGN_IN_SERVER_CLIENT_ID');
     final google = GoogleSignIn.instance;
-    await (_googleInitialization ??= google.initialize(
+    final initialization = (_googleInitialization ??= google.initialize(
       clientId: clientId.isEmpty ? null : clientId,
       serverClientId: serverClientId.isEmpty ? null : serverClientId,
     ));
+    try {
+      await initialization;
+    } catch (_) {
+      if (identical(_googleInitialization, initialization)) {
+        _googleInitialization = null;
+      }
+      rethrow;
+    }
     final account = await google.authenticate();
     final token = account.authentication.idToken;
     if (token == null || token.isEmpty) {
@@ -63,9 +71,15 @@ class FirebaseAuthentication implements FirebaseAuthBoundary {
   }
 
   @override
-  Future<void> signOut() {
+  Future<void> signOut() async {
+    final googleSession = _auth.currentUser?.providerData
+            .any((provider) => provider.providerId == 'google.com') ??
+        false;
     _session = Object();
-    return _auth.signOut();
+    await _auth.signOut();
+    if (googleSession) {
+      await GoogleSignIn.instance.signOut();
+    }
   }
 
   @override

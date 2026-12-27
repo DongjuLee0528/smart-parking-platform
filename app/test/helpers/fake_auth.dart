@@ -11,6 +11,7 @@ class FakeAuth implements FirebaseAuthBoundary {
   LoginProvider? provider;
   Object? signInError;
   bool refreshFails = false;
+  String? refreshResult = 'refreshed-token';
   Completer<String?>? deferredRefresh;
   Completer<void>? refreshStarted;
   int refreshes = 0;
@@ -48,7 +49,8 @@ class FakeAuth implements FirebaseAuthBoundary {
       refreshStarted?.complete();
       if (deferredRefresh != null) return deferredRefresh!.future;
       if (refreshFails) throw StateError('Refresh failed');
-      token = 'refreshed-token';
+      token = refreshResult ?? '';
+      return refreshResult;
     }
     return signedIn ? token : null;
   }

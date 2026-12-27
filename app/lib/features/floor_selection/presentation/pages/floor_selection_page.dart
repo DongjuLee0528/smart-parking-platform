@@ -8,6 +8,7 @@ import '../../../floor_map/presentation/widgets/parking_space_detail_sheet.dart'
 import '../../../floor_map/presentation/widgets/floor_map_freshness_status.dart';
 import '../../../occupancy/domain/occupancy_state.dart';
 import '../../../occupancy/presentation/widgets/occupancy_state_badge.dart';
+import '../../../../shared/api/api_error.dart';
 import '../../../parking_lot_details/domain/parking_lot_detail.dart';
 import '../../../saved_parking_location/data/saved_parking_location_api.dart';
 import '../../../saved_parking_location/presentation/saved_parking_location_page.dart';
@@ -44,8 +45,7 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
   late final _controller = widget.controller ?? FloorSelectionController();
   late final _floors = [...widget.floors]
     ..sort((first, second) => first.floorOrder.compareTo(second.floorOrder));
-  late String _floorId = _floors.any((floor) => floor.id == widget.initialFloorId)
-      ? widget.initialFloorId : _floors.first.id;
+  late String _floorId;
   String _zoneId = '';
   List<FloorMapZone> _zones = [];
   FloorSelectionResult? _result;
@@ -90,7 +90,11 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
   @override
   void initState() {
     super.initState();
-    if (_floors.isNotEmpty) _load();
+    if (_floors.isNotEmpty) {
+      _floorId = _floors.any((floor) => floor.id == widget.initialFloorId)
+          ? widget.initialFloorId : _floors.first.id;
+      _load();
+    }
   }
 
   Future<void> _load({bool preserveResult = false}) async {
@@ -117,10 +121,10 @@ class _FloorSelectionPageState extends State<FloorSelectionPage> {
         _loading = false;
       });
       _scheduleFreshnessCheck();
-    } catch (_) {
+    } catch (error) {
       if (!mounted || requestId != _requestId) return;
       setState(() {
-        _error = '도면 및 주차면 정보를 가져오지 못했어요.';
+        _error = ApiError.message(error, '도면 및 주차면 정보를 가져오지 못했어요.');
         _loading = false;
       });
     }
