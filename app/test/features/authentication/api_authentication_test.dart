@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_parking_app/main.dart';
 import 'package:smart_parking_app/shared/api/api_client.dart';
 import 'package:smart_parking_app/shared/firebase/firebase_auth_boundary.dart';
 import '../../helpers/fake_auth.dart';
@@ -80,14 +81,34 @@ void main() {
     expect(auth.refreshes, 1);
     expect(auth.signOuts, 1);
   });
-  test('failed refresh signs out without retrying', () async {
+  test('failed refresh keeps the session and allows a later retry', () async {
     auth.refreshFails = true;
-    final adapter = RecordingAdapter([401]);
+    final adapter = RecordingAdapter([401, 401, 200]);
     client.httpClientAdapter = adapter;
-    await expectLater(client.get<dynamic>('/vehicles'), throwsA(isA<DioException>()));
+    await expectLater(client.get<dynamic>('/vehicles'), throwsA(
+      isA<DioException>()
+          .having((error) => error.response, 'response', isNull)
+          .having((error) => error.error, 'cause', isA<StateError>()),
+    ));
     expect(adapter.headers.length, 1);
-    expect(auth.signOuts, 1);
+    expect(auth.signOuts, 0);
+    expect(auth.signedIn, isTrue);
+    auth.refreshFails = false;
+    expect((await client.get<dynamic>('/vehicles')).statusCode, 200);
+    expect(auth.refreshes, 2);
+    expect(auth.signOuts, 0);
   });
+  for (final refreshedToken in <String?>[null, '']) {
+    test('empty refresh token signs out without retrying: $refreshedToken', () async {
+      auth.refreshResult = refreshedToken;
+      final adapter = RecordingAdapter([401]);
+      client.httpClientAdapter = adapter;
+      await expectLater(client.get<dynamic>('/vehicles'), throwsA(isA<DioException>()));
+      expect(adapter.headers.length, 1);
+      expect(auth.signOuts, 1);
+      expect(auth.signedIn, isFalse);
+    });
+  }
   test('old successful response is discarded after switching sessions', () async {
     final adapter = DeferredAdapter();
     client.httpClientAdapter = adapter;
@@ -206,9 +227,28 @@ void main() {
 
   test('403 does not refresh or sign out', () async {
     client.httpClientAdapter = RecordingAdapter([403]);
-    await expectLater(client.get<dynamic>('/vehicles'), throwsA(isA<DioException>()));
+    await expectLater(client.get<dynamic>('/vehicles'), throwsA(
+      isA<DioException>().having((error) => error.response?.statusCode, 'status', 403),
+    ));
     expect(auth.refreshes, 0);
     expect(auth.signOuts, 0);
+  });
+  testWidgets('a repeated 401 closes the protected home and shows login', (tester) async {
+    client.httpClientAdapter = RecordingAdapter([401, 401]);
+    await tester.pumpWidget(SmartParkingApp(
+      auth: auth,
+      verifyUser: () async {},
+      loadActiveLocation: () async => null,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('안녕하세요, 운전자님'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await expectLater(client.get<dynamic>('/vehicles'), throwsA(isA<DioException>()));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('안녕하세요, 운전자님'), findsNothing);
+    expect(find.text('Google로 계속하기'), findsOneWidget);
   });
   test('rejects other origins before sending any token', () async {
     final adapter = RecordingAdapter([200]);
