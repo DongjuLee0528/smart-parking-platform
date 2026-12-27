@@ -42,18 +42,43 @@ class _Location extends CurrentLocationController {
   }
 }
 
-Future<void> _open(WidgetTester tester, _Permission permission, _Location location) async {
+Future<void> _open(WidgetTester tester, _Permission permission, _Location location,
+    {ValueChanged<CurrentLocation>? onLocationLoaded, VoidCallback? onLocationInvalidated}) async {
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(body: LocationPermissionPrompt(
       controller: permission,
       currentLocation: location,
+      onLocationLoaded: onLocationLoaded,
+      onLocationInvalidated: onLocationInvalidated,
     )),
   ));
-  await tester.tap(find.text('Nearby parking lots'));
+  await tester.tap(find.text('위치로 주변 주차장 찾기'));
   await tester.pumpAndSettle();
 }
 
 void main() {
+  testWidgets('notifies the home when location becomes available or invalid', (tester) async {
+    final permission = _Permission();
+    final location = _Location();
+    CurrentLocation? loaded;
+    var invalidations = 0;
+    await _open(tester, permission, location,
+      onLocationLoaded: (value) => loaded = value,
+      onLocationInvalidated: () => invalidations++);
+
+    await tester.tap(find.text('위치 권한 요청'));
+    permission.result.complete(LocationPermission.whileInUse);
+    location.first.complete(const CurrentLocation(latitude: 37.1, longitude: 127.1));
+    await tester.pumpAndSettle();
+    expect(loaded?.latitude, 37.1);
+    final beforeRevocation = invalidations;
+
+    location.granted = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(invalidations, greaterThan(beforeRevocation));
+  });
+
   testWidgets('waits for permission and retries a failed lookup once tapped', (tester) async {
     final permission = _Permission();
     final location = _Location();
